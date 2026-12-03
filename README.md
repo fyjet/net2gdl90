@@ -17,6 +17,14 @@ pkg install -y wget
 wget -qO- https://raw.githubusercontent.com/fyjet/net2gdl90/refs/heads/main/install.sh | bash
 ```
 
+On your home screen, add the Termux:Widget and tap the refresh arrow.
+
+Then tap "net2gdl90.sh" and grant permissions if prompted.
+
+Launch your navigation app and enable incomming GDL90 traffic (UDP socket on port 4000).
+
+Configuration file is located at $HOME/.config/net2gdl90/parameters.conf. You can set startup position, and OpenSky account.
+
 ## Manual Installation
 
 1. Install Termux on your Android device from Google Play Store or F-Droid (recommended).
@@ -61,3 +69,10 @@ python3 netgdl90.py
 cd net2gdl90
 python net2gdl90.py
 ```
+
+## Resources
+
+* OGN client: https://github.com/glidernet/python-ogn-client
+* OGN APRS format: http://wiki.glidernet.org/wiki:ogn-flavoured-aprs
+* sender format: https://github.com/svoop/ogn_client-ruby/wiki/SenderBeacon
+* GDL90 python library : https://github.com/NathanVaughn/gdl90py (modified version)
