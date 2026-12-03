@@ -1,0 +1,607 @@
+""" Modules import """
+
+import threading
+import platform
+import sys
+import argparse
+import logging
+import logging.config
+import datetime
+import configparser
+import binascii
+import socket
+import subprocess
+import json
+import inspect
+from pathlib import Path
+import requests
+
+from ogn.client import AprsClient # pylint: disable=import-error # type: ignore
+from ogn.parser import parse, AprsParseError # pylint: disable=import-error # type: ignore
+
+from gdl90py.enums import (
+    Accuracy,
+    AddressType,
+    EmergencyPriorityCode,
+    EmitterCategory,
+    Integrity,
+    TrackType,
+)
+
+#from gdl90py.exceptions import DataTooLong, InvalidCallsign
+from gdl90py.messages.heartbeat import HeartbeatMessage
+from gdl90py.messages.traffic_report import TrafficReportMessage
+
+VERSION = 0.1
+SCRIPTNAME = sys.argv[0]
+
+class TokenManager:
+    """ TokenMAnager dedicated to opensky """
+
+    def __init__(self, client_id, client_secret):
+        self.token = None
+        self.expires_at = None
+        self.client_id = client_id
+        self.client_secret = client_secret
+
+    def get_token(self):
+        """Return a valid access token, refreshing automatically if needed."""
+        if self.token and self.expires_at and datetime.datetime.now() < self.expires_at:
+            return self.token
+        return self._refresh()
+
+    def _refresh(self):
+        """Fetch a new access token from the OpenSky authentication server."""
+        r = requests.post(
+            "https://auth.opensky-network.org/" \
+            + "auth/realms/opensky-network/protocol/openid-connect/token",
+            data={
+                "grant_type": "client_credentials",
+                "client_id": self.client_id,
+                "client_secret": self.client_secret,
+            },
+            timeout = 2
+        )
+        r.raise_for_status()
+
+        data = r.json()
+        self.token = data["access_token"]
+        expires_in = data.get("expires_in", 1800)
+        self.expires_at = datetime.datetime.now() + datetime.timedelta(seconds=expires_in - 30)
+        return self.token
+
+    def headers(self):
+        """Return request headers with a valid Bearer token."""
+        return {"Authorization": f"Bearer {self.get_token()}"}
+
+logger = logging.getLogger(__name__)
+FORMAT = "[%(filename)s:%(lineno)s - %(funcName)20s() ] %(message)s"
+logging.basicConfig(format=FORMAT)
+
+# Manage command line
+parser = argparse.ArgumentParser(
+    description='Publish traffic from networks (OGN and Opensky) to UDP socket on lical device',
+    epilog='''Configuration is made in parameters.conf and logging is done in logging.conf.
+        Developped with python 3.14.10 and Termux. See envrionment installation instruction in README.md.
+    '''
+    )
+
+parser.add_argument(
+    '-v',
+    '--version',
+    action='version',
+    version=str(VERSION)
+    )
+
+parser.add_argument(
+    '-l',
+    '--logLevel',
+    choices=['DEBUG', 'INFO','WARN', 'ERROR'],
+    help='''set logger level, default value is configured in parameters.conf.
+        DEBUG shows all incomming and outgoing messages, while INFO shows outgoing.
+        Upper levels does not display messages.
+    '''
+    )
+
+args = parser.parse_args()
+
+if args.logLevel is not None:
+    logger.setLevel(args.logLevel)
+
+config = configparser.ConfigParser()
+config.read(Path.home() / ".config" / "net2gdl90" / "parameters.conf")
+
+stop_event = threading.Event()
+_area_lat = float(config['area']['lat'])
+_area_lon = float(config['area']['lon'])
+_area_radius = float(config['area']['radius'])
+
+""" Global UDP socket """
+UDPSock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+""" Mapping between OGN aircraft_type and GDL90 emitter_category """
+EMITTER_CATEGORY = {
+    "0": 0, 
+    "1": 9,
+    "2": 1,
+    "3": 7, 
+    "4": 11, 
+    "5": 1, 
+    "6": 12, 
+    "7": 12, 
+    "8": 1, 
+    "9": 5, 
+    "A": 0, 
+    "B": 10, 
+    "C": 10, 
+    "D": 0, 
+    "E": 18, 
+    "F": 19 
+    }
+
+def main() -> None:
+    """ Main function """
+
+    print(f"{SCRIPTNAME} v{VERSION}")
+    print("-----------------")
+    print(platform.system(), "running python", platform.python_version())
+
+    update_position() # Initialize current position at startup
+
+    opensky_thread = threading.Thread(
+        target=process_opensky_requests,
+        kwargs={"interval":float(config['opensky']['request_interval'])},
+        name="openskyThread",
+        daemon=True,
+        )
+    opensky_thread.start() # Start opensky collector
+
+    ogn_client = AprsClient(
+        aprs_user=config['ogn']['aprs_user'],
+        aprs_filter="r/" + str(_area_lat) + "/" + str(_area_lon) + "/" + str(_area_radius)
+    )
+    ogn_client.connect()  # Start open glider network collector
+
+    try:
+
+        ogn_client.run(
+            callback=process_ogn_beacon,
+            autoreconnect=True
+            )
+
+    except KeyboardInterrupt:
+        stop_event.set()
+        ogn_client.disconnect()
+        opensky_thread.join(timeout=5.0)
+        UDPSock.close()
+        print()
+        print('Stop by keyboard Ctrl+C')
+
+def update_position() -> None:
+    """ Requests position from Termux API, only for Android system abd update
+        gloval variables _area_lat and _are_lon
+
+        Parameters
+        ----------
+
+        None
+        
+        Returns
+        -------
+
+        None
+    """
+    if platform.system() != "Android":
+        return
+
+    try:
+        print("Initialize current GPS position")
+        resultat = subprocess.run(
+            ["termux-location", "-p", "gps", "-r", "last"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=20,
+            )
+        position = json.loads(resultat.stdout)
+        _area_lat = position.get('latituse')
+        _area_lon = position.get('longitude')
+
+    except subprocess.CalledProcessError as e:
+        logger.error(
+            "Unable to get GPS position, check if TermuxAPI is installed %s",
+            format(e.output)
+            )
+
+def process_ogn_beacon(raw_message):
+    """ Process APRS fow from Open glider network
+
+        Parameters
+        ----------
+
+        raw_message : 
+            Message to parse
+        
+        Returns
+        -------
+
+        None
+    """
+    try:
+        beacon = parse(raw_message)
+    except AprsParseError:
+        return
+
+    try:
+
+        if beacon["aprs_type"] == "position":
+            try:
+                logger.debug('OGN position Received %s', beacon)
+
+                callsign=beacon["name"].replace(" ", "")
+                if beacon.get("user_comment") is not None:
+                    if beacon["user_comment"].startswith("A3:") \
+                        or beacon["user_comment"].startswith("A1:"):
+                        callsign= \
+                            beacon["user_comment"][3:] \
+                            .split(" ", 1)[0] \
+                            .replace(" ", "") # extract callsign else take name
+
+                vspeed = 0 if (beacon.get("climb_rate") is None) \
+                    else int(beacon["climb_rate"])
+
+                hspeed = 0 if (beacon.get("ground_speed") is None) \
+                    else int(int(beacon["ground_speed"])/2.3) # convert m/s to knots
+
+                address_type = 0 if (beacon.get("address_typed") is None) \
+                    else int(beacon["address_type"])
+
+                altitude = 0 if (beacon.get("altitude") is None) \
+                    else int(beacon["altitude"])*3.28 # Convert meters to feet
+
+                track = 0 if (beacon.get("track") is None) \
+                    else int(beacon["track"])
+
+                aircraft_type = 0 if (beacon.get("aircraft_type") is None) \
+                    else beacon["aircraft_type"]
+
+                address = "000000" if (beacon.get("address") is None) \
+                    else beacon["address"]
+
+                udp_send(
+                    callsign,
+                    address_type,
+                    address,
+                    beacon["latitude"],
+                    beacon["longitude"],
+                    altitude,
+                    hspeed,
+                    vspeed,
+                    track,
+                    EMITTER_CATEGORY[str(aircraft_type)]
+                    )
+
+            except KeyError as e:
+                logger.warning('Missing Key %s for  %s, ignoring', format(e), beacon["name"])
+
+    except AprsParseError as e:
+        logger.error('AprsParseError, %s', format(e.message))
+
+def process_opensky_requests(interval: float = 10.0) -> None:
+    """ Requests OpenSky API
+
+        Parameters
+        ----------
+
+        interval : float
+            Interval for requesting API
+        
+        Returns
+        -------
+
+        None
+    """
+    while not stop_event.is_set():
+
+        try:
+
+            url = "https://opensky-network.org/api/states/all?lamin=" \
+                + str(_area_lat - _area_radius/60) \
+                + "&lomin=" + str(_area_lon - _area_radius/60) \
+                + "&lamax=" + str(_area_lat + _area_radius/60) \
+                + "&lomax=" + str(_area_lon + _area_radius/60)
+
+            if config['opensky']['client_id'] == "": # Anonymous connection
+                response = requests.get(url, timeout = 2)
+                api_credits = 400
+            else: # Authentified user
+                tokens = TokenManager(
+                    config['opensky']['client_id'],
+                    config['opensky']['client_secret']
+                    )
+                response = requests.get(url, headers=tokens.headers(), timeout = 2)
+                api_credits = 4000
+
+            if response.headers["X-Rate-Limit-Remaining"] is not None:
+                remaining = response.headers["X-Rate-Limit-Remaining"]
+                print("\rOpenSky API credits remaining : ",
+                      remaining,
+                      api_credits,
+                      end="",
+                      flush=True
+                      )
+
+            for state in response.json()['states']:
+                if state[1] != '':
+                    icao = state[0].upper()
+
+                    callsign=state[1].replace(" ", "")
+
+                    longitude = state[5]
+
+                    latitude = state[6]
+
+                    baro_altitude = 0 if (state[7] is None) \
+                        else state[7]*3.28 # convert meters to feet
+
+                    velocity = 0 if (state[9] is None) \
+                        else int(int(state[9])/0.7) # convert velocity
+
+                    true_track = 0 if (state[10] is None) \
+                        else state[10]
+
+                    vertical_rate = 0 if (state[11] is None) \
+                        else state[11]
+
+                    category = state[16]
+
+                    udp_send(
+                        callsign,
+                        1,
+                        icao,
+                        latitude,
+                        longitude,
+                        baro_altitude,
+                        velocity,
+                        vertical_rate,
+                        true_track,
+                        EMITTER_CATEGORY[str(category)]
+                        )
+
+        except requests.RequestException as exc:
+            if response.headers["X-Rate-Limit-Retry-After-Seconds"] is not None:
+                logger.error(
+                    "OpenSky API credits are empty, retry after %f minutes",
+                    int(response.headers["X-Rate-Limit-Retry-After-Seconds"])/60
+                    )
+            logger.error("OpenSky API call error : %s",exc)
+
+        if stop_event.wait(timeout=interval):
+            break
+
+def get_now():
+    """ Format GDL90 now 
+    
+        Parameters
+        ----------
+
+        None
+
+        Returns
+        -------
+
+        { hour, min, sec }
+            now
+    """
+    return {
+        "hour" : int(datetime.datetime.now(datetime.UTC).strftime('%H')),
+        "min" : int(datetime.datetime.now(datetime.UTC).strftime('%M')),
+        "sec" : int(datetime.datetime.now(datetime.UTC).strftime('%S'))
+    }
+
+def get_heartbeat_message():
+    """ Format GDL90 heartbeat message
+
+        Parameters
+        ----------
+
+        None
+
+        Returns
+        -------
+
+        binascii
+            formatted message ready to be sent
+    """
+    now = get_now()
+    hb = HeartbeatMessage(
+        gps_position_valid=True,
+        maintenance_required=False,
+        ident_talkback=True,
+        self_assigned_address_talkback=False,
+        gps_battery_low=True,
+        RATCS_talkback=False,
+        UAT_initialized=True,
+        CSA_requested=False,
+        CSA_unavailable=True,
+        UTC_timing_valid=False,
+        timestamp=datetime.time(
+            hour=now["hour"],
+            minute=now["min"],
+            second=now["sec"],
+            tzinfo=datetime.timezone.utc
+            ),
+        uplink_messages_count=234,
+        basic_long_messages_count=678,
+    )
+    return binascii.hexlify(hb.serialize(outgoing_lsb=False)).decode("utf-8")
+
+def get_traffic_report_message(
+        callsign,
+        address_type,
+        address,
+        lat,
+        lon,
+        alt,
+        hspeed,
+        vspeed,
+        track,
+        l_emitter_category
+        ):
+    """ format GDL90 traffic report
+
+        Parameters
+        ----------
+
+        callsign : str
+            Trafic callsign, 8 ASCII code
+
+        address_type : int
+            GDL90 address type
+        
+        address : int(16)
+            Hexa address of emitter
+
+        lat : float
+            Latitude format XX.ddd
+
+        lon : float
+            Longitude format XX.ddd
+        
+        alt : float
+            Altitude in feet, 1013.25 hpa
+        
+        hspeed : float
+            Horizontal speed, in knots
+        
+        vpseed : float
+            Vertical speed, in ft/min, can be positive or negative
+
+        track : float
+            True track in degrees
+        
+        l_emlitter_category : int
+            GDL90 Emitter category
+
+        Returns
+        -------
+
+        binascii
+            formatted message ready to be sent    
+    """
+
+    tr = None
+    try:
+        tr = TrafficReportMessage(
+            traffic_alert=True,
+            address_type=AddressType(address_type),
+            address=int(address,16),
+            latitude=lat,
+            longitude=lon,
+            pressure_altitude=alt,
+            track_type=TrackType.true_track_angle,
+            report_extrapolated=False,
+            airborne=True,
+            integrity=Integrity.less_than_25_m_hpl_and_37_5_m_vpl,
+            accuracy=Accuracy.less_than_30_m_hfom_and_45_m_vfom,
+            horizontal_velocity=hspeed,
+            vertical_velocity=vspeed,
+            track=track,
+            emitter_category=EmitterCategory(l_emitter_category),
+            callsign=callsign,
+            emergency_priority_code=EmergencyPriorityCode.no_emergency,
+        )
+    except ValueError:
+        logger.error("Wrong value %s",tr)
+    else:
+        logger.debug("GDL90 Convertion %s",tr)
+
+    return binascii.hexlify(tr.serialize(outgoing_lsb=False)).decode("utf-8")
+
+def udp_send(
+        callsign,
+        address_type,
+        address,
+        lat,
+        lon,
+        alt,
+        hspeed,
+        vspeed,
+        track,
+        l_emitter_category
+        ):
+    """ sends GDL90 traffic report to UDP
+    
+            Parameters
+            ----------
+    
+            callsign : str
+                Trafic callsign, 8 ASCII code
+    
+            address_type : int
+                GDL90 address type
+            
+            address : int(16)
+                Hexa address of emitter
+    
+            lat : float
+                Latitude format XX.ddd
+    
+            lon : float
+                Longitude format XX.ddd
+            
+            alt : float
+                Altitude in feet, 1013.25 hpa
+            
+            hspeed : float
+                Horizontal speed, in knots
+            
+            vpseed : float
+                Vertical speed, in ft/min, can be positive or negative
+    
+            track : float
+                True track in degrees
+            
+            l_emlitter_category : int
+                GDL90 Emitter category
+    
+            Returns
+            -------
+    
+            binascii
+                formatted message ready to be sent    
+        """
+    UDPSock.sendto(
+        binascii.unhexlify(
+            get_traffic_report_message(
+                callsign,
+                address_type,
+                address,
+                lat,
+                lon,
+                alt,
+                hspeed,
+                vspeed,
+                track,
+                l_emitter_category
+                )),
+                (config['gdl90']['host'],int(config['gdl90']['port']))
+            )
+
+    logger.info(
+        "UDP packet sent from %s %s %i %s %f %f %f %f %f %f %i",
+        inspect.stack()[1].function,
+        callsign,
+        address_type,
+        address,
+        lat,
+        lon,
+        alt,
+        hspeed,
+        vspeed,
+        track,
+        l_emitter_category
+        )
+
+if __name__ == "__main__":
+    main()
