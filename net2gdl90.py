@@ -32,7 +32,7 @@ from gdl90py.enums import (
 from gdl90py.messages.heartbeat import HeartbeatMessage
 from gdl90py.messages.traffic_report import TrafficReportMessage
 
-VERSION = 0.1
+VERSION = 0.2
 SCRIPTNAME = sys.argv[0]
 
 class TokenManager:
@@ -94,8 +94,17 @@ parser.add_argument(
     )
 
 parser.add_argument(
+    '-e',
+    '--exclude',
+    type=str,
+    help='''Exclude transponder code (6 hexadecimal characters) to avoid proximity alert with
+        onboard transponder. Enter your transponder, visit https://hexdb.io/ to get your code.
+    '''
+    )
+
+parser.add_argument(
     '-l',
-    '--logLevel',
+    '--loglevel',
     choices=['DEBUG', 'INFO','WARN', 'ERROR'],
     help='''set logger level, default value is configured in parameters.conf.
         DEBUG shows all incomming and outgoing messages, while INFO shows outgoing.
@@ -105,8 +114,12 @@ parser.add_argument(
 
 args = parser.parse_args()
 
-if args.logLevel is not None:
-    logger.setLevel(args.logLevel)
+_exclude = None
+if args.exclude is not None:
+    _exclude = args.exclude
+
+if args.loglevel is not None:
+    logger.setLevel(args.loglevel)
 
 config = configparser.ConfigParser()
 config.read(Path.home() / ".config" / "net2gdl90" / "parameters.conf")
@@ -146,7 +159,12 @@ def main() -> None:
     print("-----------------")
     print(platform.system(), "running python", platform.python_version())
 
+    if _exclude is not None:
+        print("Exclude address: ", _exclude)
+
     update_position() # Initialize current position at startup
+
+    print("Stop by pressing Ctrl+C")
 
     opensky_thread = threading.Thread(
         target=process_opensky_requests,
@@ -530,7 +548,7 @@ def udp_send(
         track,
         l_emitter_category
         ):
-    """ sends GDL90 traffic report to UDP
+    """ sends GDL90 traffic report to UDP, exclude address if configured
     
             Parameters
             ----------
@@ -571,6 +589,11 @@ def udp_send(
             binascii
                 formatted message ready to be sent    
         """
+
+    #Does not send position if adsdress is exluded (your plane)
+    if _exclude is not None and address == _exclude:
+        return
+
     UDPSock.sendto(
         binascii.unhexlify(
             get_traffic_report_message(
