@@ -1,74 +1,73 @@
-# NET2GDL90
+# ANDROID NET2GDL90
 
-Stream real-time air traffic from Open Glider Network (OGN) APRS and OpenSky API as GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next).
+Stream real-time air traffic from Open Glider Network (OGN) APRS and OpenSky API as 
+GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next).
+
+<img src="img/traffic.jpg" width="150" height="230" alt="Traffic in SDVFRNext">
+Traffic in SDVFRNext around Toulouse Blagnac Airport
 
 ## How it works ?
 
-This Python script runs on an Android mobile device (phone or tablet) with internet access. It connects to the Open Glider Network APRS server and the OpenSky API, and publishes the traffic over a UDP socket in Garmin Data Link 90 format.
+This Python script runs on an Android mobile device (phone or tablet) with internet access. It connects to the Open Glider Network APRS server and the OpenSky API, publishing real-time traffic over a UDP socket in Garmin Data Link 90 format.
 
-The Python script runs under [Termux](https://termux.dev/en/) on an Android device.
+It runs inside [Termux](https://termux.dev/en/) on your Android device.
 
-## Scripted installation and update
+## Installation
 
-From your HOME directory, execute one of these commandd:
-```shell
-pkg update
-pkg install -y wget
-wget -qO- https://raw.githubusercontent.com/fyjet/net2gdl90/refs/heads/main/install.sh | bash
+See [INSTALL.md](INSTALL.md)
+
+## Configuration
+
+The configuration file is located at $HOME/.config/net2gdl90/parameters.conf. You can set the startup position and your OpenSky account.
+
+Configuration uses INI file syntax.
+
+### Set initial position (optional)
+Net2gdl90 reads your position from the internal GPS at startup to request nearby aircraft within a set radius (in nautical miles). If your device does not have built-in GPS, you can configure an initial position.
+
+Note: Your position is not refreshed during flight, so choose the radius carefully based on your aircraft's speed.
+
+```ini
+[area]
+# Initial position, updated at application start with GPS position
+lat = 49.01
+lon = 2.55
+
+# Radius in Nm around center position
+radius = 150
 ```
 
-On your home screen, add the Termux:Widget and tap the refresh arrow.
+### Set your opensky credentials
+Air traffic data is provided by the Open Glider Network and OpenSky. Since OpenSky is free, it enforces credit limits. Therefore, it is important to sign up for a standard free account to get free credits and set request_interval according to your flight duration.
 
-Then tap "net2gdl90.sh" and grant permissions if prompted.
+Note: If you run out of credits, traffic updates will continue working via the Open Glider Network.
 
-Launch your navigation app and enable incomming GDL90 traffic (UDP socket on port 4000).
+```ini
+[opensky]
+# With standard user account (4000 API credits a day, interval of 20s allow flying 3 hours. In anonymous, 400 credits for 18 minutes)
+request_interval = 20
 
-Configuration file is located at $HOME/.config/net2gdl90/parameters.conf. You can set startup position, and OpenSky account.
-
-## Manual Installation
-
-1. Install Termux on your Android device from Google Play Store or F-Droid (recommended).
-2. Install Termux:API (it grants access to GPS position in order to limit Open Glider Network traffic to your vicinity).
-3. Install Termux:Widget
-4. Open Termux and install packages and dependencies (respect the order):
-
-```shell
-pkg install termux-api
-apt install rust
-LDFLAGS="-L/data/data/com.termux/files/usr/lib -lpython3.14" pip install --no-cache-dir --no-binary tibs tibs
-patchelf --add-needed libpython3.14.so /data/data/com.termux/files/usr/lib/python3.14/site-packages/tibs/tibs.abi3.so
-pip install ogn-client bitstring
+# Leave client_id and client_secret empty for anonymous access
+client_id = 
+client_secret = 
 ```
 
-5. Install ogn2gdl90 from Git repository
+### Set your transponder codes
+Like other systems (SafeSky, for example), your own transponder needs to be excluded to avoid false proximity alerts. You can enter multiple aircraft transponder codes or free-text entries separated by commas (codes must be 6-character hexadecimal values). To find your transponder code, check https://hexdb.io/
 
-```shell
-git clone https://github.com/fyjet/net2gdl90.git
+```ini
+[xpdr]
+# List your transponder codes, separted with comma.
+# Program only take first six charaters
+xpdr=000000 FJ-XXX,123456 FJ-YYY
 ```
 
-6. Grant autorization
-```shell
-termux-location -p gps -r "last"
-```
-Run the command, grant access when prompted, and wait 10 seconds—you will see your position in JSON format.
+## Run an fly
 
-7. Use it!
-
-Run script first:
-```shell
-cd net2gdl90
-python3 netgdl90.py
-```
-8. Then launch your navigation system and enable incoming traffic (GDL90 protocol).
-
-### Launcher shortcut
-
-* Create directory ~/.shortcuts
-* Create net2gdl90.sh file
-```shell
-cd net2gdl90
-python net2gdl90.py
-```
+1. In Termux:Widget, tap net2gdl90.sh
+2. Select your aircraft and tap "Run"
+3. Launch your navigation app and enable incoming traffic (GDL90 protocol, usually on port 4000).
+4. Take off!
 
 ## Resources
 
