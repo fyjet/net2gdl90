@@ -6,6 +6,9 @@
 2. Install Termux:API (it grants access to your GPS position to limit Open Glider Network traffic to your vicinity).
 3. Install Termux:Widget and Termux:GUI.
 4. Download package file net2gdl90_0.3.0_aarch64.deb from latest release https://github.com/fyjet/net2gdl90/releases/latest 
+```bash
+wget https://github.com/fyjet/net2gdl90/releases/download/0.3.0/net2gdl90_0.3.0_aarch64.deb
+```
 5. Install
 ```bash
 dpkg -i net2gdl90_0.3.0_aarch64.deb
