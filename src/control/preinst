@@ -1,0 +1,10 @@
+#!/bin/bash
+
+set -xe
+
+# Android installation
+if [ `uname -o` == "Android" ]; then
+	LDFLAGS="-L/data/data/com.termux/files/usr/lib -lpython3.14" pip install --no-cache-dir --no-binary tibs tibs
+	patchelf --add-needed libpython3.14.so /data/data/com.termux/files/usr/lib/python3.14/site-packages/tibs/tibs.abi3.so
+	pip install ogn-client bitstring
+fi

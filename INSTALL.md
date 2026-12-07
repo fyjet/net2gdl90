@@ -1,22 +1,20 @@
 # NET2GDL90 Installation (Android)
 
-## Scripted installation and update
+## Package installation
 
 1. Install Termux on your Android device from the Google Play Store or F-Droid (recommended).
 2. Install Termux:API (it grants access to your GPS position to limit Open Glider Network traffic to your vicinity).
 3. Install Termux:Widget and Termux:GUI.
-4. Open Termux, and from your HOME directory, run:
-```shell
-pkg update
-pkg install -y wget
-wget -qO- https://raw.githubusercontent.com/fyjet/net2gdl90/refs/heads/main/install.sh | bash
+4. Download package file net2gdl90_0.3.0_aarch64.deb from latest release https://github.com/fyjet/net2gdl90/releases/latest 
+5. Install
+```bash
+dpkg -i net2gdl90_0.3.0_aarch64.deb
 ```
-
 5. On your home screen, add the Termux:Widget and tap the refresh arrow.
-6. Tap net2gdl90.sh and grant permissions if prompted.
+6. Tap net2gdl90 and grant permissions if prompted.
 7. Launch your navigation app and enable incoming GDL90 traffic (UDP socket on port 4000).
 
-The configuration file is located at $HOME/.config/net2gdl90/parameters.conf. You can set the startup position and your OpenSky account.
+The configuration file is located at $PREFIX/etc/net2gdl90.conf. You can set the startup position and your OpenSky account.
 
 ## Manual Installation
 

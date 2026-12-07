@@ -13,7 +13,7 @@ import socket
 import subprocess
 import json
 import inspect
-from pathlib import Path
+import os
 import requests
 
 from ogn.client import AprsClient # pylint: disable=import-error # type: ignore
@@ -32,7 +32,7 @@ from gdl90py.enums import (
 from gdl90py.messages.heartbeat import HeartbeatMessage
 from gdl90py.messages.traffic_report import TrafficReportMessage
 
-VERSION = 0.2
+VERSION = "@@VERSION@@"
 SCRIPTNAME = sys.argv[0]
 
 class TokenManager:
@@ -122,7 +122,13 @@ if args.loglevel is not None:
     logger.setLevel(args.loglevel)
 
 config = configparser.ConfigParser()
-config.read(Path.home() / ".config" / "net2gdl90" / "parameters.conf")
+prefix = "" if (os.getenv("PREFIX") is None) else os.getenv("PREFIX")
+if not os.path.exists(prefix + "/etc/net2gdl90.conf"):
+    print("Cannot find configuration file at ", prefix + "/etc/net2gdl90.conf")
+    print("Stop")
+    exit(1)
+#config.read(Path.home() / ".config" / "net2gdl90" / "parameters.conf")
+config.read(prefix + "/etc/net2gdl90.conf")
 
 stop_event = threading.Event()
 _area_lat = float(config['area']['lat'])

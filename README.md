@@ -14,11 +14,11 @@ It runs inside [Termux](https://termux.dev/en/) on your Android device.
 
 ## Installation
 
-See [INSTALL.md](INSTALL.md)
+See [INSTALL.md](INSTALL.md), perform package installation.
 
 ## Configuration
 
-The configuration file is located at $HOME/.config/net2gdl90/parameters.conf. You can set the startup position and your OpenSky account.
+The configuration file is located at $PREFIX/etc/net2gdl90.conf. You can set the startup position and your OpenSky account.
 
 Configuration uses INI file syntax.
 
@@ -64,12 +64,16 @@ xpdr=000000 FJ-XXX,123456 FJ-YYY
 
 ## Run an fly
 
-1. In Termux:Widget, tap net2gdl90.sh
+1. In Termux:Widget, tap net2gdl90
 2. Select your aircraft and tap "Run"
 3. Launch your navigation app and enable incoming traffic (GDL90 protocol, usually on port 4000).
 4. Take off!
 
-## Resources
+## Developp
+
+See [DEVELOP.md](DEVELOP.md)
+
+### Resources
 
 * OGN client: https://github.com/glidernet/python-ogn-client
 * OGN APRS format: http://wiki.glidernet.org/wiki:ogn-flavoured-aprs

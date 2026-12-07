@@ -58,7 +58,7 @@ while true; do
 	  a=$((a+1))
 	done
   tg_activity_finish "$aid" 2>/dev/null || true
-	cd $HOME/net2gdl90
+	cd $PREFIX/opt
 	python net2gdl90.py -e "$param"
     exit 0
   fi

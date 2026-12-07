@@ -1,0 +1,59 @@
+{
+    "control": {
+        "Package": "net2gdl90",
+        "Version": "@@VERSION@@",
+        "Architecture": "aarch64",
+        "Maintainer": "Fyjet <Fyjet@free.fr>",
+        "Depends": "python (>= 3.10), termux-api, python3, rust, tudo",
+        "Homepage": "https://github.com/fyjet/net2gdl90",
+        "Description": [
+            "Net2GDL90",
+            " Stream real-time air traffic from the Open Glider Network (OGN) APRS and OpenSky API as GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next)."
+            ]
+    },
+
+    "installation_prefix": "/data/data/com.termux/files/usr",
+	"control_files_dir": "control",
+
+    "data_files": {
+        "opt/net2gdl90.py": { 
+			"source": "net2gdl90.py",
+			"perm": "755"
+			},
+		"opt/gdl90py/__init__.py": { "source": "gdl90py/__init__.py"},
+		"opt/gdl90py/enums.py": { "source": "gdl90py/enums.py"},
+		"opt/gdl90py/exceptions.py": { "source": "gdl90py/exceptions.py"},
+		"opt/gdl90py/parser.py": { "source": "gdl90py/parser.py"},
+		"opt/gdl90py/messages/__init__.py": { "source": "gdl90py/messages/__init__.py"},
+		"opt/gdl90py/messages/_base_message.py": { "source": "gdl90py/messages/_base_message.py"},
+		"opt/gdl90py/messages/_base_traffic_report.py": { "source": "gdl90py/messages/_base_traffic_report.py"},
+		"opt/gdl90py/messages/_base_uat_report.py": { "source": "gdl90py/messages/_base_uat_report.py"},
+		"opt/gdl90py/messages/basic_uat_report.py": { "source": "gdl90py/messages/basic_uat_report.py"},
+		"opt/gdl90py/messages/foreflight_ahrs.py": { "source": "gdl90py/messages/foreflight_ahrs.py"},
+		"opt/gdl90py/messages/foreflight_id.py": { "source": "gdl90py/messages/foreflight_id.py"},
+		"opt/gdl90py/messages/heartbeat.py": { "source": "gdl90py/messages/heartbeat.py"},
+		"opt/gdl90py/messages/height_above_terrain.py": { "source": "gdl90py/messages/height_above_terrain.py"},
+		"opt/gdl90py/messages/initialization.py": { "source": "gdl90py/messages/initialization.py"},
+		"opt/gdl90py/messages/long_uat_report.py": { "source": "gdl90py/messages/long_uat_report.py"},
+		"opt/gdl90py/messages/ownship_geometric_altitude.py": { "source": "gdl90py/messages/ownship_geometric_altitude.py"},
+		"opt/gdl90py/messages/ownship_report.py": { "source": "gdl90py/messages/ownship_report.py"},
+		"opt/gdl90py/messages/traffic_report.py": { "source": "gdl90py/messages/traffic_report.py"},
+		"opt/gdl90py/messages/uplink_data.py": { "source": "gdl90py/messages/uplink_data.py"},
+		"opt/gdl90py/utils/bitarray.py": { "source": "gdl90py/utils/bitarray.py"},
+		"opt/gdl90py/utils/gdl90.py": { "source": "gdl90py/utils/gdl90.py"},
+		"bin/net2gdl90": { 
+			"source" : "net2gdl90.sh",
+			"perm": "755"
+			},
+		"/data/data/com.termux/files/home/.shortcuts/net2gdl90": { 
+			"source" : "net2gdl90.shortcut",
+			"perm": "755"
+			},
+		"etc/net2gdl90.conf": { 
+			"source": "parameters_template.conf",
+			"perm": "600",
+            "is_conffile": true
+		}
+    }
+	
+}

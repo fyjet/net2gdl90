@@ -1,0 +1,3 @@
+#!/bin/bash
+
+tudo $PREFIX/bin/net2gdl90
