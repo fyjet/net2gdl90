@@ -2,8 +2,10 @@
 
 set -u
 
-xpdr_all=$(grep -E ^"xpdr=" $HOME/.config/net2gdl90/parameters.conf | sed s/xpdr=// | sed s/\"//g)
+xpdr_all=$(grep -E ^"xpdr = " $PREFIX/etc/net2gdl90.conf | sed "s/xpdr\s*=\s*//" | sed s/\"//g)
 IFS=',' read -r -a xpdrs <<< "$xpdr_all"
+
+app_activity_class=$(grep -E ^"app_activity_class = " $PREFIX/etc/net2gdl90.conf | sed "s/app_activity_class\s* =\s*//" | sed s/\"//g)
 
 declare -A aparams=([$tgc_activity_dialog]="true")
 declare -a activity=()
@@ -51,15 +53,21 @@ while true; do
 
   if [ "$etype" = "$tgc_ev_click" ] && [ "$(tg_event_aid "$ev")" = "$aid" ] && [ "$(tg_event_id "$ev")" = "$bt" ]; then
     a=0
-	for bt in "${rb[@]}"; do
-	  if [ "$selected_id" = "$bt" ]; then
-		param="${xpdrs[$a]:0:6}"
-	  fi
-	  a=$((a+1))
-	done
-  tg_activity_finish "$aid" 2>/dev/null || true
-	cd $PREFIX/opt
-	python net2gdl90.py -e "$param"
+    for bt in "${rb[@]}"; do
+      if [ "$selected_id" = "$bt" ]; then
+	param="${xpdrs[$a]:0:6}"
+      fi
+    a=$((a+1))
+    done
+    # Close dialogbox
+    tg_activity_finish "$aid" 2>/dev/null || true
+    # Launch navigation application if defined in configuration file
+    if [ "$app_activity_class" != "" ]; then
+	am start --user 0 -n $app_activity_class
+    fi
+    cd $PREFIX/opt
+    # Run net2gdl90
+    python net2gdl90.py -e "$param"
     exit 0
   fi
 done

@@ -2,6 +2,13 @@
 
 Development can be donne on PC running Linux debian with manual installation
 
+Table of content
+* [Develop on PC](#develop-on-pc)
+    * [Install developemnt environment](#install-development-environment)
+    * [Run program](#run-program)
+    * [Packaging](#packaging)
+* [Resources](#resources)
+
 ## Develop on PC
 
 Python scripts can be developped in a linux PC. Shell scripts use Termux GUI and cannot be modified on linux PC.
@@ -42,5 +49,11 @@ Compile package
 ```bash
 make
 ```
-
 Package is available inside build folder, with name **net2gdl90_X.Y.Z_aarch64.deb**
+
+## Resources
+
+* OGN client: https://github.com/glidernet/python-ogn-client
+* OGN APRS format: http://wiki.glidernet.org/wiki:ogn-flavoured-aprs
+* sender format: https://github.com/svoop/ogn_client-ruby/wiki/SenderBeacon
+* GDL90 python library : https://github.com/NathanVaughn/gdl90py (modified version)

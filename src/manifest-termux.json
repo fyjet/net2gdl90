@@ -7,7 +7,7 @@
         "Depends": "python (>= 3.10), termux-api, python3, rust, tudo",
         "Homepage": "https://github.com/fyjet/net2gdl90",
         "Description": [
-            "Net2GDL90",
+            "OGN and OpenSky bridge to GDL90",
             " Stream real-time air traffic from the Open Glider Network (OGN) APRS and OpenSky API as GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next)."
             ]
     },
