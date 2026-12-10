@@ -13,14 +13,13 @@
 Stream real-time air traffic from Open Glider Network (OGN) APRS and OpenSky API as 
 GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next).
 
-<center><img src="img/traffic.jpg" alt="Traffic in SDVFRNext"></center>
-Traffic in SDVFRNext around Toulouse Blagnac Airport
+<center><img src="img/traffic.jpg" alt="Traffic example in SDVFRNext"></center>
 
 **Features**
 
 * Free and open source, forever
 * Concatenate OGN and OpenSky real-time position flows
-* Publish realtime traffic in GDL90 format on UDP/4000 (configurable)
+* Publish realtime traffic in GDL90 format (UDP/4000, configurable) on android device
     * Position
     * Altitude
     * Route
