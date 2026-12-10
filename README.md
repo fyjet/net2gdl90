@@ -8,7 +8,7 @@
 ![GitHub License](https://img.shields.io/github/license/fyjet/net2gdl90?color=green)
 </center>
 
-[Installation](INSTALL.md) | [Developpment](DEVELOP.md)
+[Installation](INSTALL.md) | [Development](DEVELOP.md)
 
 Stream real-time air traffic from Open Glider Network (OGN) APRS and OpenSky API as 
 GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next).
@@ -16,7 +16,7 @@ GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next).
 <center><img src="img/traffic.jpg" alt="Traffic in SDVFRNext"></center>
 Traffic in SDVFRNext around Toulouse Blagnac Airport
 
-## How it works ?
+## How it works?
 
 This Python script runs on an Android mobile device (phone or tablet) with internet access. It connects to the Open Glider Network APRS server and the OpenSky API, publishing real-time traffic over a UDP socket in Garmin Data Link 90 format.
 
@@ -25,8 +25,8 @@ It runs inside [Termux](https://termux.dev/en/) on your Android device.
 ## Quick start
 
 
-1. Install [F-Droid](https://f-droid.org/fr/) repository  on you phone, see [step by step guide](https://f-droid.app/install-f-droid-on-android/)
-2. Run F-Droid app, and install these 3 applications: **Termux**, **Temux:API** and **Termux:Widget**
+1. Install [F-Droid](https://f-droid.org/fr/) repository  on your phone, see [step by step guide](https://f-droid.app/install-f-droid-on-android/)
+2. Run F-Droid app, and install these 3 applications: **Termux**, **Termux:API** and **Termux:Widget**
 3. Open Termux on your phone and type commands
 ```bash
 pkg install -y wget
@@ -36,7 +36,7 @@ wget -qO- https://raw.githubusercontent.com/fyjet/net2gdl90/refs/heads/main/inst
 5. Tap `net2gdl90` in widget
 6. Select transponder code "000000" and press "Run now"
 
-It will launch SDVFRNext (if installed) and run `net2gdl90` bridge. You should next configure application with OpenSky account, navigation applicaiton. See configuration below.
+It will launch SDVFRNext (if installed) and run `net2gdl90` bridge. You should next configure application with OpenSky account, navigation app. See configuration below.
 
 ## Installation
 
@@ -106,7 +106,7 @@ Like other systems (SafeSky, for example), your own transponder needs to be excl
 
 | field | unit | mandatory ||
 |---|---|---|---|
-| xpdr.xpdr | string | yes | List your transponder codes, separted with comma. Program only take first six charaters |
+| xpdr.xpdr | string | yes | List your transponder codes, separated by comma. The program only take first six characters |
 
 ```ini
 [xpdr]
@@ -128,7 +128,7 @@ Example for SDVFRNext:
 app_activity_class = fr.skydreamsoft.sdvfrnext/fr.skydreamsoft.sdvfrnext.activities.LoginActivity
 ```
 
-## Run an fly
+## Run and fly
 
 1. In **Termux:Widget**, tap **net2gdl90**
 2. Select your aircraft and tap **Run now**
@@ -137,9 +137,9 @@ app_activity_class = fr.skydreamsoft.sdvfrnext/fr.skydreamsoft.sdvfrnext.activit
 > You must enable incoming traffic: GDL90 protocol, usually on port 4000 and set horizontal and vertical limits
 4. Take off!
 
-After flying, stop you application, and press CTRL+C in termux to stop `net2gdl90`.
+After flying, stop your application, and press CTRL+C in termux to stop `net2gdl90`.
 
-## Developp
+## Develop
 
 See [DEVELOP.md](DEVELOP.md)
 

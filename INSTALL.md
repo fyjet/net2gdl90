@@ -2,10 +2,10 @@
 
 ## Detailed package installation
 
-1. Install Termux on your Android device from F-Droid (Play Store version is not maintained due to Google policy).
+1. Install Termux on your Android device from F-Droid (the Play Store version is not maintained due to Google policy).
 2. Install Termux:API (it grants access to your GPS position to limit Open Glider Network traffic to your vicinity).
 3. Install Termux:Widget
-4. Download package file net2gdl90_X.X.X_aarch64.deb from latest release https://github.com/fyjet/net2gdl90/releases/latest 
+4. Download then package file net2gdl90_X.X.X_aarch64.deb from the latest release at https://github.com/fyjet/net2gdl90/releases/latest 
 ```bash
 wget https://github.com/fyjet/net2gdl90/releases/download/X.X.X/net2gdl90_X.X.X_aarch64.deb
 ```
@@ -39,7 +39,7 @@ pip install ogn-client bitstring
 git clone https://github.com/fyjet/net2gdl90.git
 ```
 
-6. Grant autorization
+6. Grant authorization
 ```shell
 termux-location -p gps -r "last"
 ```

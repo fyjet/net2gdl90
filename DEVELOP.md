@@ -1,6 +1,6 @@
 # Net2GDL90 development
 
-Development can be donne on PC running Linux debian with manual installation
+Development can be done on a PC running Linux Debian with manual installation.
 
 Table of content
 * [Develop on PC](#develop-on-pc)
@@ -11,7 +11,7 @@ Table of content
 
 ## Develop on PC
 
-Python scripts can be developped in a linux PC. Shell scripts use Termux GUI and cannot be modified on linux PC.
+Python scripts can be developped in a Linux PC. Shell scripts use the Termux GUI and cannot be tested on linux PC.
 
 ### Install development environment
 1. Install pyenv from https://github.com/pyenv/pyenv
@@ -49,7 +49,7 @@ Compile package
 ```bash
 make
 ```
-Package is available inside build folder, with name **net2gdl90_X.Y.Z_aarch64.deb**
+The package is available inside the `build` folder, under the name **net2gdl90_X.Y.Z_aarch64.deb**
 
 ## Resources
 
