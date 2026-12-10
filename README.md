@@ -16,6 +16,20 @@ GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next).
 <center><img src="img/traffic.jpg" alt="Traffic in SDVFRNext"></center>
 Traffic in SDVFRNext around Toulouse Blagnac Airport
 
+**Features**
+
+* Free and open source, forever
+* Concatenate OGN and OpenSky real-time position flows
+* Publish realtime traffic in GDL90 format on UDP/4000 (configurable)
+    * Position
+    * Altitude
+    * Route
+    * Vertical speed
+    * Horizontal speed
+* Exclude specific transponder address
+* Continue to work if one localization system is unavailable
+* Tested with SDVFRNext
+
 ## How it works?
 
 This Python script runs on an Android mobile device (phone or tablet) with internet access. It connects to the Open Glider Network APRS server and the OpenSky API, publishing real-time traffic over a UDP socket in Garmin Data Link 90 format.
@@ -52,7 +66,7 @@ The configuration file is located at `$PREFIX/etc/net2gdl90.conf`. You can set t
 Configuration fields
 * [Initial position](README.md#initial-position)
 * [OpenSky](README.md#opensky)
-* [Transponder codes](README.md#transponder-codes)
+* [Transponder addresses](README.md#transponder-addresses)
 * [Navigation application](README.md#navigation-application)
 
 ### Initial position
@@ -100,13 +114,13 @@ client_id =
 client_secret = 
 ```
 
-### Transponder codes
+### Transponder addresses
 
-Like other systems (SafeSky, for example), your own transponder needs to be excluded to avoid false proximity alerts. You can enter multiple aircraft transponder codes or free-text entries separated by commas (codes must be 6-character hexadecimal values). To find your transponder code, check https://hexdb.io/
+Like other systems (SafeSky, for example), your own transponder needs to be excluded to avoid false proximity alerts. You can enter multiple aircraft transponder addresses with free-text description, separated by commas (address is 6-characters hexadecimal value). To find your transponder code, check https://hexdb.io/
 
 | field | unit | mandatory ||
 |---|---|---|---|
-| xpdr.xpdr | string | yes | List your transponder codes, separated by comma. The program only take first six characters |
+| xpdr.xpdr | string | yes | List your aircrafts transponder addresses, separated by comma. The program only take first six characters of each entry |
 
 ```ini
 [xpdr]
