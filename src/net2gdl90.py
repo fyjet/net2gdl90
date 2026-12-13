@@ -94,6 +94,24 @@ parser.add_argument(
     )
 
 parser.add_argument(
+    '--no-softrf',
+    action="store_true",
+    help='''Deacivate SoftRF input flow'''
+    )
+
+parser.add_argument(
+    '--no-ogn',
+    action="store_true",
+    help='''Deacivate Open Glider Network input flow'''
+    )
+
+parser.add_argument(
+    '--no-opensky',
+    action="store_true",
+    help='''Deacivate OpenSky input flow'''
+    )
+
+parser.add_argument(
     '-e',
     '--exclude',
     type=str,
@@ -137,7 +155,8 @@ _area_radius = float(config['area']['radius'])
 
 """ Global UDP socket """
 UDPSock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-SoftRFSock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+if not args.no_softrf:
+    SoftRFSock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
 """ Mapping between OGN aircraft_type and GDL90 emitter_category """
 EMITTER_CATEGORY = {
@@ -173,41 +192,59 @@ def main() -> None:
 
     print("Stop by pressing Ctrl+C")
 
-    softrf_thread = threading.Thread(
+    gdl90_keepalive_thread = threading.Thread(
+            target=gdl90_keepalive,
+            kwargs={"interval":float(config['gdl90']['keepalive_interval'])},
+            name="GDL90KeepaliveThread",
+            daemon=True,
+            )
+    gdl90_keepalive_thread.start() # Start softrf collector
+
+    if not args.no_softrf:
+        softrf_thread = threading.Thread(
             target=process_softrf_requests,
             kwargs={"interval":float(config['opensky']['request_interval'])},
             name="softrfThread",
             daemon=True,
             )
-    softrf_thread.start() # Start softrf collector
+        softrf_thread.start() # Start softrf collector
 
-    opensky_thread = threading.Thread(
-        target=process_opensky_requests,
-        kwargs={"interval":float(config['opensky']['request_interval'])},
-        name="openskyThread",
-        daemon=True,
+    if not args.no_opensky:
+        opensky_thread = threading.Thread(
+            target=process_opensky_requests,
+            kwargs={"interval":float(config['opensky']['request_interval'])},
+            name="openskyThread",
+            daemon=True,
+            )
+        opensky_thread.start() # Start opensky collector
+
+    if not args.no_ogn:
+        ogn_client = AprsClient(
+            aprs_user=config['ogn']['aprs_user'],
+            aprs_filter="r/" + str(_area_lat) + "/" + str(_area_lon) + "/" + str(_area_radius)
         )
-    opensky_thread.start() # Start opensky collector
-
-    ogn_client = AprsClient(
-        aprs_user=config['ogn']['aprs_user'],
-        aprs_filter="r/" + str(_area_lat) + "/" + str(_area_lon) + "/" + str(_area_radius)
-    )
-    ogn_client.connect()  # Start open glider network collector
+        ogn_client.connect()  # Start open glider network collector
 
     try:
 
-        ogn_client.run(
-            callback=process_ogn_beacon,
-            autoreconnect=True
-            )
+        if not args.no_ogn:
+            ogn_client.run(
+                callback=process_ogn_beacon,
+                autoreconnect=True
+                )
+        else:
+            while True:
+                pass
 
     except KeyboardInterrupt:
         stop_event.set()
-        ogn_client.disconnect()
-        opensky_thread.join(timeout=5.0)
-        softrf_thread.join(timeout=5.0)
-        SoftRFSock.close()
+        if not args.no_ogn:
+            ogn_client.disconnect()
+        if not args.no_opensky:
+            opensky_thread.join(timeout=5.0)
+        if not args.no_softrf:
+            softrf_thread.join(timeout=5.0)
+            SoftRFSock.close()
         UDPSock.close()
         print()
         print('Stop by keyboard Ctrl+C')
@@ -247,6 +284,34 @@ def update_position() -> None:
             "Unable to get GPS position, check if TermuxAPI is installed %s",
             format(e.output)
             )
+
+def gdl90_keepalive(interval: float = 10.0) -> None:
+    """ Send keepalive GDL90
+
+        Parameters
+        ----------
+
+        interval : float
+            Interval for heartbeat
+        
+        Returns
+        -------
+
+        None
+    """
+    while not stop_event.is_set():
+
+        try: 
+            UDPSock.sendto(
+        binascii.unhexlify(get_heartbeat_message()),
+                (config['gdl90']['host'],int(config['gdl90']['port']))
+            )
+
+        except Exception as exc:
+            logger.error("GDL90 keepalive rror : %s",exc)
+
+        if stop_event.wait(timeout=interval):
+            break
 
 def process_ogn_beacon(raw_message):
     """ Process APRS fow from Open glider network
