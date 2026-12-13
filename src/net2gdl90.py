@@ -137,6 +137,7 @@ _area_radius = float(config['area']['radius'])
 
 """ Global UDP socket """
 UDPSock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+SoftRFSock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
 """ Mapping between OGN aircraft_type and GDL90 emitter_category """
 EMITTER_CATEGORY = {
@@ -172,6 +173,14 @@ def main() -> None:
 
     print("Stop by pressing Ctrl+C")
 
+    softrf_thread = threading.Thread(
+            target=process_softrf_requests,
+            kwargs={"interval":float(config['opensky']['request_interval'])},
+            name="softrfThread",
+            daemon=True,
+            )
+    softrf_thread.start() # Start softrf collector
+
     opensky_thread = threading.Thread(
         target=process_opensky_requests,
         kwargs={"interval":float(config['opensky']['request_interval'])},
@@ -197,6 +206,8 @@ def main() -> None:
         stop_event.set()
         ogn_client.disconnect()
         opensky_thread.join(timeout=5.0)
+        softrf_thread.join(timeout=5.0)
+        SoftRFSock.close()
         UDPSock.close()
         print()
         print('Stop by keyboard Ctrl+C')
@@ -399,6 +410,40 @@ def process_opensky_requests(interval: float = 10.0) -> None:
                     int(response.headers["X-Rate-Limit-Retry-After-Seconds"])/60
                     )
             logger.error("OpenSky API call error : %s",exc)
+
+        if stop_event.wait(timeout=interval):
+            break
+
+def process_softrf_requests(interval: float = 10.0) -> None:
+    """ SoftRF
+
+        Parameters
+        ----------
+
+        interval : float
+            Interval for requesting API
+        
+        Returns
+        -------
+
+        None
+    """
+    while not stop_event.is_set():
+
+        try:
+            SoftRFSock.bind(
+                (config['gdl90']['host'],int(config['softrf']['listen_port']))
+                )
+            while True:
+                data, source = SoftRFSock.recvfrom(65535)
+                print(f"{len(data)} octets reçus de {source}")
+                UDPSock.sendto(
+                        data,
+                        (config['gdl90']['host'],int(config['gdl90']['port']))
+                        )
+
+        except socket.error as exc:
+            logger.error("SoftRF error : %s",exc)
 
         if stop_event.wait(timeout=interval):
             break

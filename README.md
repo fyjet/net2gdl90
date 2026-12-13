@@ -18,8 +18,11 @@ GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next).
 **Features**
 
 * Free and open source, forever
-* Concatenate OGN and OpenSky real-time position flows
-* Publish realtime traffic in GDL90 format (UDP/4000, configurable) on android device
+* Get realtime aircrafts positions from various sources
+    * Open Glider Network APRS
+    * OpenSky API
+    * SoftRF GDL90 BLE devide (T-Echo)
+* Publish aggregated realtime traffic in GDL90 format (UDP/4000, configurable) on android device
     * Position
     * Altitude
     * Route
@@ -65,8 +68,11 @@ The configuration file is located at `$PREFIX/etc/net2gdl90.conf`. You can set t
 Configuration fields
 * [Initial position](README.md#initial-position)
 * [OpenSky](README.md#opensky)
+* [T-echo GDL90 over BLE](README.md#t-echo-gdl90-over-ble)
 * [Transponder addresses](README.md#transponder-addresses)
 * [Navigation application](README.md#navigation-application)
+
+Open Glider Network does not need configuration.
 
 ### Initial position
 
@@ -111,6 +117,22 @@ Example:
 request_interval = 20
 client_id = 
 client_secret = 
+```
+
+### T-Echo GDL90 over BLE
+
+T-Echo run [SoftRF Bagde Edition](https://github.com/lyusupov/SoftRF/wiki/Badge-Edition). It listen to direct radio protocols FLARM ou OGN (and some others, se softrf wensite). Trafic flow is sent in GDL90 over Bluetooth Low Energy to Android device. A bridge application is used to resend GDL90 from BLE to UPD socket, to be red by navigation app.
+
+With Net2GDL90, we can aggregate SotRF traffic to othr sources and send in GDL90 format.
+
+| field | unit | mandatory ||
+|---|---|---|---|
+| softrf.listen_port | number | yes | Set 4010 |
+
+Example:
+```ini
+[softrf]
+listen_port = 4010
 ```
 
 ### Transponder addresses
