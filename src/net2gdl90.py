@@ -7,6 +7,8 @@ import argparse
 import logging
 import logging.config
 import datetime
+import time
+import signal
 import configparser
 import binascii
 import socket
@@ -16,8 +18,8 @@ import inspect
 import os
 import requests
 
-from ogn.client import AprsClient # pylint: disable=import-error # type: ignore
-from ogn.parser import parse, AprsParseError # pylint: disable=import-error # type: ignore
+from ogn.client import AprsClient  # pylint: disable=import-error # type: ignore
+from ogn.parser import parse, AprsParseError  # pylint: disable=import-error # type: ignore
 
 from gdl90py.enums import (
     Accuracy,
@@ -28,12 +30,13 @@ from gdl90py.enums import (
     TrackType,
 )
 
-#from gdl90py.exceptions import DataTooLong, InvalidCallsign
+# from gdl90py.exceptions import DataTooLong, InvalidCallsign
 from gdl90py.messages.heartbeat import HeartbeatMessage
 from gdl90py.messages.traffic_report import TrafficReportMessage
 
 VERSION = "@@VERSION@@"
 SCRIPTNAME = sys.argv[0]
+
 
 class TokenManager:
     """ TokenMAnager dedicated to opensky """
@@ -53,14 +56,14 @@ class TokenManager:
     def _refresh(self):
         """Fetch a new access token from the OpenSky authentication server."""
         r = requests.post(
-            "https://auth.opensky-network.org/" \
+            "https://auth.opensky-network.org/"
             + "auth/realms/opensky-network/protocol/openid-connect/token",
             data={
                 "grant_type": "client_credentials",
                 "client_id": self.client_id,
                 "client_secret": self.client_secret,
             },
-            timeout = 2
+            timeout=2,
         )
         r.raise_for_status()
 
@@ -74,42 +77,46 @@ class TokenManager:
         """Return request headers with a valid Bearer token."""
         return {"Authorization": f"Bearer {self.get_token()}"}
 
+
 logger = logging.getLogger(__name__)
 FORMAT = "[%(filename)s:%(lineno)s - %(funcName)20s() ] %(message)s"
 logging.basicConfig(format=FORMAT)
+logging.getLogger("ogn").setLevel(logging.CRITICAL)
+logging.getLogger("ogn.client").setLevel(logging.CRITICAL)
+logging.getLogger("urllib3").setLevel(logging.WARNING)
 
 # Manage command line
 parser = argparse.ArgumentParser(
     description='Publish traffic from networks (OGN and Opensky) to UDP socket on lical device',
     epilog='''Configuration is made in parameters.conf and logging is done in logging.conf.
         Developped with python 3.14.10 and Termux. See envrionment installation instruction in README.md.
-    '''
-    )
+    ''',
+)
 
 parser.add_argument(
     '-v',
     '--version',
     action='version',
-    version=str(VERSION)
-    )
+    version=str(VERSION),
+)
 
 parser.add_argument(
     '--no-softrf',
     action="store_true",
-    help='''Deacivate SoftRF input flow'''
-    )
+    help='''Deacivate SoftRF input flow''',
+)
 
 parser.add_argument(
     '--no-ogn',
     action="store_true",
-    help='''Deacivate Open Glider Network input flow'''
-    )
+    help='''Deacivate Open Glider Network input flow''',
+)
 
 parser.add_argument(
     '--no-opensky',
     action="store_true",
-    help='''Deacivate OpenSky input flow'''
-    )
+    help='''Deacivate OpenSky input flow''',
+)
 
 parser.add_argument(
     '-e',
@@ -117,18 +124,18 @@ parser.add_argument(
     type=str,
     help='''Exclude transponder code (6 hexadecimal characters) to avoid proximity alert with
         onboard transponder. Enter your transponder, visit https://hexdb.io/ to get your code.
-    '''
-    )
+    ''',
+)
 
 parser.add_argument(
     '-l',
     '--loglevel',
-    choices=['DEBUG', 'INFO','WARN', 'ERROR'],
+    choices=['DEBUG', 'INFO', 'WARN', 'ERROR'],
     help='''set logger level, default value is configured in parameters.conf.
         DEBUG shows all incomming and outgoing messages, while INFO shows outgoing.
         Upper levels does not display messages.
-    '''
-    )
+    ''',
+)
 
 args = parser.parse_args()
 
@@ -145,7 +152,7 @@ if not os.path.exists(prefix + "/etc/net2gdl90.conf"):
     print("Cannot find configuration file at ", prefix + "/etc/net2gdl90.conf")
     print("Stop")
     exit(1)
-#config.read(Path.home() / ".config" / "net2gdl90" / "parameters.conf")
+# config.read(Path.home() / ".config" / "net2gdl90" / "parameters.conf")
 config.read(prefix + "/etc/net2gdl90.conf")
 
 stop_event = threading.Event()
@@ -155,31 +162,69 @@ _area_radius = float(config['area']['radius'])
 
 """ Global UDP socket """
 UDPSock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-if not args.no_softrf:
-    SoftRFSock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
 """ Mapping between OGN aircraft_type and GDL90 emitter_category """
 EMITTER_CATEGORY = {
-    "0": 0, 
+    "0": 0,
     "1": 9,
     "2": 1,
-    "3": 7, 
-    "4": 11, 
-    "5": 1, 
-    "6": 12, 
-    "7": 12, 
-    "8": 1, 
-    "9": 5, 
-    "A": 0, 
-    "B": 10, 
-    "C": 10, 
-    "D": 0, 
-    "E": 18, 
-    "F": 19 
-    }
+    "3": 7,
+    "4": 11,
+    "5": 1,
+    "6": 12,
+    "7": 12,
+    "8": 1,
+    "9": 5,
+    "A": 0,
+    "B": 10,
+    "C": 10,
+    "D": 0,
+    "E": 18,
+    "F": 19,
+}
+
+""" Global statistics """
+opensky_api_credits_plan = 0
+opensky_api_credits_remaining = 0
+gps = True
+softrf_recieved = 0
+ogn_connected = False
+ogn_recieved = 0
+opensky_recieved = 0
+gdl90_sent = 0
+gdl90_last_sent = 0
+time_last = time.monotonic()
+
+_ogn_client_ref = None
+
+def _stop_ogn_client(client) -> None:
+    if client is None:
+        return
+    try:
+        client.disconnect()
+    except Exception:
+        pass
+    # Certains clients APRS/OGN gardent un socket ouvert : on tente de le fermer si présent
+    for attr in ("sock", "_sock", "socket", "_socket", "client"):
+        obj = getattr(client, attr, None)
+        if obj is not None and hasattr(obj, "close"):
+            try:
+                obj.close()
+            except Exception:
+                pass
+
+def _handle_stop_signal(_signum, _frame) -> None:
+    """Signal handler to trigger graceful shutdown."""
+    stop_event.set()
+    _stop_ogn_client(_ogn_client_ref)
 
 def main() -> None:
     """ Main function """
+    global _ogn_client_ref
+
+    signal.signal(signal.SIGINT, _handle_stop_signal)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, _handle_stop_signal)
 
     print(f"{SCRIPTNAME} v{VERSION}")
     print("-----------------")
@@ -188,70 +233,165 @@ def main() -> None:
     if _exclude is not None:
         print("Exclude address: ", _exclude)
 
-    update_position() # Initialize current position at startup
+    update_position()  # Initialize current position at startup
 
-    print("Stop by pressing Ctrl+C")
+    print("\rStop by pressing Ctrl+C            ")
+
+    softrf_thread = None
+    opensky_thread = None
+    ogn_thread = None
+    ogn_client = None
 
     gdl90_keepalive_thread = threading.Thread(
-            target=gdl90_keepalive,
-            kwargs={"interval":float(config['gdl90']['keepalive_interval'])},
-            name="GDL90KeepaliveThread",
-            daemon=True,
-            )
-    gdl90_keepalive_thread.start() # Start softrf collector
+        target=gdl90_keepalive,
+        kwargs={"interval": float(config['gdl90']['keepalive_interval'])},
+        name="GDL90KeepaliveThread",
+        daemon=True,
+    )
+    gdl90_keepalive_thread.start()  # Start heartbeat
 
     if not args.no_softrf:
         softrf_thread = threading.Thread(
-            target=process_softrf_requests,
-            kwargs={"interval":float(config['opensky']['request_interval'])},
+            target=process_softrf_flow,
             name="softrfThread",
             daemon=True,
-            )
-        softrf_thread.start() # Start softrf collector
+        )
+        softrf_thread.start()  # Start softrf collector
 
     if not args.no_opensky:
         opensky_thread = threading.Thread(
             target=process_opensky_requests,
-            kwargs={"interval":float(config['opensky']['request_interval'])},
+            kwargs={"interval": float(config['opensky']['request_interval'])},
             name="openskyThread",
             daemon=True,
-            )
-        opensky_thread.start() # Start opensky collector
+        )
+        opensky_thread.start()  # Start opensky collector
 
     if not args.no_ogn:
-        ogn_client = AprsClient(
-            aprs_user=config['ogn']['aprs_user'],
-            aprs_filter="r/" + str(_area_lat) + "/" + str(_area_lon) + "/" + str(_area_radius)
+        def _build_ogn_client() -> AprsClient:
+            client = AprsClient(
+                aprs_user=config['ogn']['aprs_user'],
+                aprs_filter="r/" + str(_area_lat) + "/" + str(_area_lon) + "/" + str(_area_radius),
+            )
+            client.connect()
+            return client
+
+        def _run_ogn() -> None:
+            global _ogn_client_ref, ogn_connected
+            client = None
+
+            while not stop_event.is_set():
+                try:
+                    if client is None:
+                        client = _build_ogn_client()
+                        _ogn_client_ref = client
+                        ogn_connected = True
+
+                    client.run(
+                        callback=process_ogn_beacon,
+                        autoreconnect=False,
+                    )
+                except Exception as exc:
+                    if stop_event.is_set():
+                        break
+                    logger.debug("OGN client loop interrupted: %s", exc)
+                finally:
+                    ogn_connected = False
+                    _stop_ogn_client(client)
+                    client = None
+                    _ogn_client_ref = None
+
+                if stop_event.is_set():
+                    break
+
+                logger.info("OGN connection closed, reconnecting in 3s...")
+                stop_event.wait(timeout=3.0)
+
+        logger.info("Starting thread Open Glider Network client")
+        ogn_thread = threading.Thread(
+            target=_run_ogn,
+            name="ognThread",
+            daemon=True,
         )
-        ogn_client.connect()  # Start open glider network collector
+        ogn_thread.start()
+
+    statistics_thread = threading.Thread(
+        target=statistics,
+        kwargs={"interval": 1.0},
+        name="statisticsThread",
+        daemon=True,
+    )
+    statistics_thread.start()  # Start statistics
 
     try:
-
-        if not args.no_ogn:
-            ogn_client.run(
-                callback=process_ogn_beacon,
-                autoreconnect=True
-                )
-        else:
-            while True:
-                pass
-
+        while not stop_event.is_set():
+            stop_event.wait(timeout=0.5)
     except KeyboardInterrupt:
         stop_event.set()
-        if not args.no_ogn:
-            ogn_client.disconnect()
-        if not args.no_opensky:
-            opensky_thread.join(timeout=5.0)
-        if not args.no_softrf:
-            softrf_thread.join(timeout=5.0)
-            SoftRFSock.close()
-        UDPSock.close()
+    finally:
+        stop_event.set()
+        _stop_ogn_client(ogn_client)
+
+        for thread in (ogn_thread, opensky_thread, softrf_thread, statistics_thread, gdl90_keepalive_thread):
+            if thread is not None and thread.is_alive():
+                thread.join(timeout=2.0)
+
+        try:
+            UDPSock.close()
+        except OSError:
+            pass
+
         print()
-        print('Stop by keyboard Ctrl+C')
+        print("Stop by keyboard Ctrl+C")
+
+
+def statistics(interval: float = 1.0) -> None:
+    global opensky_api_credits_plan
+    global opensky_api_credits_remaining
+    global gps
+    global softrf_recieved
+    global opensky_recieved
+    global gdl90_sent
+    global gdl90_last_sent
+    global time_last
+    global ogn_connected
+
+    while not stop_event.is_set():
+        if gps:
+            gps_state = "\033[92mGPS\033[0m"
+        else:
+            gps_state = "\033[31mGPS\033[0m"
+
+        if args.no_ogn:
+            ogn = "\033[90mOGN:OFF\033[0m"
+        elif ogn_connected:
+            ogn = f"\033[92mOGN:{ogn_recieved}\033[0m"
+        else:
+            ogn = f"\033[31mOGN:{ogn_recieved}\033[0m"
+
+        softrf = "\033[92mSOFTRF\033[0m"
+
+        now_mono = time.monotonic()
+        elapsed = now_mono - time_last
+        rate = round((gdl90_sent - gdl90_last_sent) / elapsed, 1) if elapsed > 0 else 0.0
+        time_last = now_mono
+        gdl90_last_sent = gdl90_sent
+
+        print(
+            f"\r{gps_state} SoftRF:{softrf_recieved} {ogn} "
+            f"OpenSky:{opensky_recieved}({opensky_api_credits_remaining}/{opensky_api_credits_plan}) "
+            f"GDL90Sent:{gdl90_sent} {rate}/s  ",
+            end="",
+            flush=True,
+        )
+
+        if stop_event.wait(timeout=interval):
+            break
+
 
 def update_position() -> None:
-    """ Requests position from Termux API, only for Android system abd update
-        gloval variables _area_lat and _are_lon
+    """ Requests position from Termux API, only for Android system and update
+        global variables _area_lat and _area_lon
 
         Parameters
         ----------
@@ -263,27 +403,36 @@ def update_position() -> None:
 
         None
     """
+    global gps
+    global _area_lat
+    global _area_lon
+
     if platform.system() != "Android":
         return
 
     try:
-        print("Initialize current GPS position")
+        print("\rInitialize current GPS position", end="", flush=True)
         resultat = subprocess.run(
             ["termux-location", "-p", "gps", "-r", "last"],
             capture_output=True,
             text=True,
             check=True,
             timeout=20,
-            )
+        )
         position = json.loads(resultat.stdout)
-        _area_lat = position.get('latituse')
-        _area_lon = position.get('longitude')
+        lat = position.get('latitude')
+        lon = position.get('longitude')
+        if lat is not None and lon is not None:
+            _area_lat = float(lat)
+            _area_lon = float(lon)
+            gps = True
 
     except subprocess.CalledProcessError as e:
         logger.error(
             "Unable to get GPS position, check if TermuxAPI is installed %s",
-            format(e.output)
-            )
+            format(e.output),
+        )
+
 
 def gdl90_keepalive(interval: float = 10.0) -> None:
     """ Send keepalive GDL90
@@ -299,19 +448,22 @@ def gdl90_keepalive(interval: float = 10.0) -> None:
 
         None
     """
-    while not stop_event.is_set():
+    global gdl90_sent
 
-        try: 
+    while not stop_event.is_set():
+        try:
             UDPSock.sendto(
-        binascii.unhexlify(get_heartbeat_message()),
-                (config['gdl90']['host'],int(config['gdl90']['port']))
+                binascii.unhexlify(get_heartbeat_message()),
+                (config['gdl90']['host'], int(config['gdl90']['port'])),
             )
+            gdl90_sent += 1
 
         except Exception as exc:
-            logger.error("GDL90 keepalive rror : %s",exc)
+            logger.error("GDL90 keepalive rror : %s", exc)
 
         if stop_event.wait(timeout=interval):
             break
+
 
 def process_ogn_beacon(raw_message):
     """ Process APRS fow from Open glider network
@@ -327,37 +479,39 @@ def process_ogn_beacon(raw_message):
 
         None
     """
+    global ogn_recieved
+
     try:
         beacon = parse(raw_message)
     except AprsParseError:
         return
 
     try:
-
         if beacon["aprs_type"] == "position":
             try:
                 logger.debug('OGN position Received %s', beacon)
 
-                callsign=beacon["name"].replace(" ", "")
+                callsign = beacon["name"].replace(" ", "")
                 if beacon.get("user_comment") is not None:
                     if beacon["user_comment"].startswith("A3:") \
                         or beacon["user_comment"].startswith("A1:"):
-                        callsign= \
-                            beacon["user_comment"][3:] \
-                            .split(" ", 1)[0] \
-                            .replace(" ", "") # extract callsign else take name
+                        callsign = (
+                            beacon["user_comment"][3:]
+                            .split(" ", 1)[0]
+                            .replace(" ", "")
+                        )  # extract callsign else take name
 
                 vspeed = 0 if (beacon.get("climb_rate") is None) \
                     else int(beacon["climb_rate"])
 
                 hspeed = 0 if (beacon.get("ground_speed") is None) \
-                    else int(int(beacon["ground_speed"])/2.3) # convert m/s to knots
+                    else int(int(beacon["ground_speed"]) / 2.3)  # convert m/s to knots
 
                 address_type = 0 if (beacon.get("address_typed") is None) \
                     else int(beacon["address_type"])
 
                 altitude = 0 if (beacon.get("altitude") is None) \
-                    else int(beacon["altitude"])*3.28 # Convert meters to feet
+                    else int(beacon["altitude"]) * 3.28  # Convert meters to feet
 
                 track = 0 if (beacon.get("track") is None) \
                     else int(beacon["track"])
@@ -367,6 +521,8 @@ def process_ogn_beacon(raw_message):
 
                 address = "000000" if (beacon.get("address") is None) \
                     else beacon["address"]
+
+                ogn_recieved += 1
 
                 udp_send(
                     callsign,
@@ -378,14 +534,15 @@ def process_ogn_beacon(raw_message):
                     hspeed,
                     vspeed,
                     track,
-                    EMITTER_CATEGORY[str(aircraft_type)]
-                    )
+                    EMITTER_CATEGORY[str(aircraft_type)],
+                )
 
             except KeyError as e:
                 logger.warning('Missing Key %s for  %s, ignoring', format(e), beacon["name"])
 
     except AprsParseError as e:
         logger.error('AprsParseError, %s', format(e.message))
+
 
 def process_opensky_requests(interval: float = 10.0) -> None:
     """ Requests OpenSky API
@@ -401,59 +558,59 @@ def process_opensky_requests(interval: float = 10.0) -> None:
 
         None
     """
+    global opensky_api_credits_plan
+    global opensky_api_credits_remaining
+    global opensky_recieved
+
+    logger.info(
+        "Starting thread OpenSky, listen API with client_id %s",
+        config['opensky']['client_id'],
+    )
     while not stop_event.is_set():
-
+        response = None
         try:
+            url = (
+                "https://opensky-network.org/api/states/all?lamin="
+                + str(_area_lat - _area_radius / 60)
+                + "&lomin="
+                + str(_area_lon - _area_radius / 60)
+                + "&lamax="
+                + str(_area_lat + _area_radius / 60)
+                + "&lomax="
+                + str(_area_lon + _area_radius / 60)
+            )
 
-            url = "https://opensky-network.org/api/states/all?lamin=" \
-                + str(_area_lat - _area_radius/60) \
-                + "&lomin=" + str(_area_lon - _area_radius/60) \
-                + "&lamax=" + str(_area_lat + _area_radius/60) \
-                + "&lomax=" + str(_area_lon + _area_radius/60)
-
-            if config['opensky']['client_id'] == "": # Anonymous connection
-                response = requests.get(url, timeout = 2)
-                api_credits = 400
-            else: # Authentified user
+            if config['opensky']['client_id'] == "":  # Anonymous connection
+                response = requests.get(url, timeout=2)
+                opensky_api_credits_plan = 400
+            else:  # Authentified user
                 tokens = TokenManager(
                     config['opensky']['client_id'],
-                    config['opensky']['client_secret']
-                    )
-                response = requests.get(url, headers=tokens.headers(), timeout = 2)
-                api_credits = 4000
+                    config['opensky']['client_secret'],
+                )
+                response = requests.get(url, headers=tokens.headers(), timeout=2)
+                opensky_api_credits_plan = 4000
 
-            if response.headers["X-Rate-Limit-Remaining"] is not None:
-                remaining = response.headers["X-Rate-Limit-Remaining"]
-                print("\rOpenSky API credits remaining : ",
-                      remaining,
-                      api_credits,
-                      end="",
-                      flush=True
-                      )
+            if response.headers.get("X-Rate-Limit-Remaining") is not None:
+                opensky_api_credits_remaining = response.headers["X-Rate-Limit-Remaining"]
 
             for state in response.json()['states']:
                 if state[1] != '':
                     icao = state[0].upper()
-
-                    callsign=state[1].replace(" ", "")
-
+                    callsign = state[1].replace(" ", "")
                     longitude = state[5]
-
                     latitude = state[6]
-
                     baro_altitude = 0 if (state[7] is None) \
-                        else state[7]*3.28 # convert meters to feet
-
+                        else state[7] * 3.28  # convert meters to feet
                     velocity = 0 if (state[9] is None) \
-                        else int(int(state[9])/0.7) # convert velocity
-
+                        else int(int(state[9]) / 0.7)  # convert velocity
                     true_track = 0 if (state[10] is None) \
                         else state[10]
-
                     vertical_rate = 0 if (state[11] is None) \
                         else state[11]
-
                     category = state[16]
+
+                    opensky_recieved += 1
 
                     udp_send(
                         callsign,
@@ -465,53 +622,69 @@ def process_opensky_requests(interval: float = 10.0) -> None:
                         velocity,
                         vertical_rate,
                         true_track,
-                        EMITTER_CATEGORY[str(category)]
-                        )
+                        EMITTER_CATEGORY[str(category)],
+                    )
 
         except requests.RequestException as exc:
-            if response.headers["X-Rate-Limit-Retry-After-Seconds"] is not None:
+            if response is not None and response.headers.get("X-Rate-Limit-Retry-After-Seconds") is not None:
                 logger.error(
                     "OpenSky API credits are empty, retry after %f minutes",
-                    int(response.headers["X-Rate-Limit-Retry-After-Seconds"])/60
-                    )
-            logger.error("OpenSky API call error : %s",exc)
+                    int(response.headers["X-Rate-Limit-Retry-After-Seconds"]) / 60,
+                )
+            logger.error("OpenSky API call error : %s", exc)
 
         if stop_event.wait(timeout=interval):
             break
 
-def process_softrf_requests(interval: float = 10.0) -> None:
-    """ SoftRF
+
+def process_softrf_flow() -> None:
+    """ Get SoftRF flow
 
         Parameters
         ----------
 
-        interval : float
-            Interval for requesting API
+        None
         
         Returns
         -------
 
         None
     """
-    while not stop_event.is_set():
+    global softrf_recieved
 
-        try:
-            SoftRFSock.bind(
-                (config['gdl90']['host'],int(config['softrf']['listen_port']))
-                )
-            while True:
-                data, source = SoftRFSock.recvfrom(65535)
-                print(f"{len(data)} octets reçus de {source}")
-                UDPSock.sendto(
+    logger.info(
+        "Starting thread SoftRF, listen GDL90 on %s/%s",
+        config['gdl90']['host'],
+        config['softrf']['listen_port'],
+    )
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as SoftRFSock:
+        SoftRFSock.settimeout(1.0)
+        SoftRFSock.bind(
+            (config['gdl90']['host'], int(config['softrf']['listen_port']))
+        )
+        while not stop_event.is_set():
+            try:
+                data, _source = SoftRFSock.recvfrom(65535)
+            except TimeoutError:
+                continue
+            except OSError:
+                if stop_event.is_set():
+                    break
+                raise
+
+            logger.debug("SoftRF recieved %i", len(data))
+            softrf_recieved += 1
+            if not stop_event.is_set():
+                try:
+                    UDPSock.sendto(
                         data,
-                        (config['gdl90']['host'],int(config['gdl90']['port']))
-                        )
+                        (config['gdl90']['host'], int(config['gdl90']['port'])),
+                    )
+                except OSError:
+                    if stop_event.is_set():
+                        break
+                    raise
 
-        except socket.error as exc:
-            logger.error("SoftRF error : %s",exc)
-
-        if stop_event.wait(timeout=interval):
-            break
 
 def get_now():
     """ Format GDL90 now 
@@ -528,10 +701,11 @@ def get_now():
             now
     """
     return {
-        "hour" : int(datetime.datetime.now(datetime.UTC).strftime('%H')),
-        "min" : int(datetime.datetime.now(datetime.UTC).strftime('%M')),
-        "sec" : int(datetime.datetime.now(datetime.UTC).strftime('%S'))
+        "hour": int(datetime.datetime.now(datetime.UTC).strftime('%H')),
+        "min": int(datetime.datetime.now(datetime.UTC).strftime('%M')),
+        "sec": int(datetime.datetime.now(datetime.UTC).strftime('%S')),
     }
+
 
 def get_heartbeat_message():
     """ Format GDL90 heartbeat message
@@ -563,12 +737,13 @@ def get_heartbeat_message():
             hour=now["hour"],
             minute=now["min"],
             second=now["sec"],
-            tzinfo=datetime.timezone.utc
-            ),
+            tzinfo=datetime.timezone.utc,
+        ),
         uplink_messages_count=234,
         basic_long_messages_count=678,
     )
     return binascii.hexlify(hb.serialize(outgoing_lsb=False)).decode("utf-8")
+
 
 def get_traffic_report_message(
         callsign,
@@ -580,8 +755,8 @@ def get_traffic_report_message(
         hspeed,
         vspeed,
         track,
-        l_emitter_category
-        ):
+        l_emitter_category,
+):
     """ format GDL90 traffic report
 
         Parameters
@@ -629,7 +804,7 @@ def get_traffic_report_message(
         tr = TrafficReportMessage(
             traffic_alert=True,
             address_type=AddressType(address_type),
-            address=int(address,16),
+            address=int(address, 16),
             latitude=lat,
             longitude=lon,
             pressure_altitude=alt,
@@ -646,11 +821,12 @@ def get_traffic_report_message(
             emergency_priority_code=EmergencyPriorityCode.no_emergency,
         )
     except ValueError:
-        logger.error("Wrong value %s",tr)
+        logger.error("Wrong value %s", tr)
     else:
-        logger.debug("GDL90 Convertion %s",tr)
+        logger.debug("GDL90 Convertion %s", tr)
 
     return binascii.hexlify(tr.serialize(outgoing_lsb=False)).decode("utf-8")
+
 
 def udp_send(
         callsign,
@@ -662,8 +838,8 @@ def udp_send(
         hspeed,
         vspeed,
         track,
-        l_emitter_category
-        ):
+        l_emitter_category,
+):
     """ sends GDL90 traffic report to UDP, exclude address if configured
     
             Parameters
@@ -705,8 +881,9 @@ def udp_send(
             binascii
                 formatted message ready to be sent    
         """
+    global gdl90_sent
 
-    #Does not send position if adsdress is exluded (your plane)
+    # Does not send position if adsdress is exluded (your plane)
     if _exclude is not None and address == _exclude:
         return
 
@@ -722,10 +899,12 @@ def udp_send(
                 hspeed,
                 vspeed,
                 track,
-                l_emitter_category
-                )),
-                (config['gdl90']['host'],int(config['gdl90']['port']))
+                l_emitter_category,
             )
+        ),
+        (config['gdl90']['host'], int(config['gdl90']['port'])),
+    )
+    gdl90_sent += 1
 
     logger.info(
         "UDP packet sent from %s %s %i %s %f %f %f %f %f %f %i",
@@ -739,8 +918,9 @@ def udp_send(
         hspeed,
         vspeed,
         track,
-        l_emitter_category
-        )
+        l_emitter_category,
+    )
+
 
 if __name__ == "__main__":
     main()
