@@ -6,6 +6,7 @@ xpdr_all=$(grep -E ^"xpdr = " $PREFIX/etc/net2gdl90.conf | sed "s/xpdr\s*=\s*//"
 IFS=',' read -r -a xpdrs <<< "$xpdr_all"
 
 app_activity_class=$(grep -E ^"app_activity_class = " $PREFIX/etc/net2gdl90.conf | sed "s/app_activity_class\s* =\s*//" | sed s/\"//g)
+bridge_activity_class=$(grep -E ^"bridge_activity_class = " $PREFIX/etc/net2gdl90.conf | sed "s/bridge_activity_class\s* =\s*//" | sed s/\"//g)
 
 declare -A aparams=([$tgc_activity_dialog]="true")
 declare -a activity=()
@@ -63,7 +64,10 @@ while true; do
     tg_activity_finish "$aid" 2>/dev/null || true
     # Launch navigation application if defined in configuration file
     if [ "$app_activity_class" != "" ]; then
-	am start --user 0 -n $app_activity_class
+	    am start --user 0 -n $app_activity_class
+    fi
+    if [ "$bridge_activity_class" != "" ]; then
+	    am start --user 0 -n $bridge_activity_class
     fi
     cd $PREFIX/opt
     # Run net2gdl90
