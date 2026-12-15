@@ -16,8 +16,8 @@ import subprocess
 import json
 import inspect
 import os
-import requests
 from dataclasses import dataclass
+import requests
 
 from ogn.client import AprsClient  # pylint: disable=import-error # type: ignore
 from ogn.parser import parse, AprsParseError  # pylint: disable=import-error # type: ignore
@@ -78,7 +78,7 @@ class RuntimeMonitor:
     def set_gps(self, active: bool) -> None:
         with self._lock:
             self._gps = active
-    
+
     def set_gdl90_connected(self, active: bool) -> None:
         with self._lock:
             self._gdl90_connected = active
@@ -99,7 +99,7 @@ class RuntimeMonitor:
         with self._lock:
             self._area_lat = lat
             self._area_lon = lon
-    
+
     def get_area(self) -> tuple[float, float, float]:
         with self._lock:
             return self._area_lat, self._area_lon, self._area_radius
@@ -123,7 +123,7 @@ class RuntimeMonitor:
     def update_opensky_credits_plan(self, plan: int) -> None:
         with self._lock:
             self._opensky_api_credits_plan = plan
-    
+
     def update_opensky_credits_remaining(self, remaining: int | str) -> None:
         with self._lock:
             self._opensky_api_credits_remaining = remaining
@@ -385,7 +385,8 @@ def main() -> None:
     if not args.no_ogn:
         def _build_ogn_client() -> AprsClient:
             snap = monitor.snapshot()
-            aprs_filter="r/" + str(snap.area_lat) + "/" + str(snap.area_lon) + "/" + str(snap.area_radius)
+            aprs_filter="r/" + str(snap.area_lat) \
+                + "/" + str(snap.area_lon) + "/" + str(snap.area_radius)
             client = AprsClient(
                 aprs_user=config['ogn']['aprs_user'],
                 aprs_filter=aprs_filter,
@@ -442,7 +443,13 @@ def main() -> None:
         stop_event.set()
         _stop_ogn_client(ogn_client)
 
-        for thread in (ogn_thread, opensky_thread, softrf_thread, statistics_thread, gdl90_keepalive_thread):
+        for thread in (
+            ogn_thread,
+            opensky_thread,
+            softrf_thread,
+            statistics_thread,
+            gdl90_keepalive_thread
+            ):
             if thread is not None and thread.is_alive():
                 thread.join(timeout=2.0)
 
@@ -471,17 +478,17 @@ def statistics(interval: float = 1.0) -> None:
     """
     global gdl90_last_sent
     global time_last
-    
+
     # Colors codes
     err = f"\033[0;37;41m"
     ok = f"\033[0;37;42m"
     inact = f"\033[30m"
     normal = f"\033[0m"
-    
+
     while not stop_event.is_set():
         snap = monitor.snapshot()
         gps_state = f"{ok} OK{normal}" if snap.gps else f"{err}ERR{normal}"
-        
+
         if args.no_ogn:
             ogn_state = f"{inact}-OFF-{normal}"
         elif snap.ogn_connected:
@@ -586,11 +593,11 @@ def gdl90_keepalive(interval: float = 10.0) -> None:
             )
             monitor.inc_gdl90_sent()
             monitor.set_gdl90_connected(True)
-        
+
         except Exception as exc:
             logger.error("GDL90 keepalive rror : %s", exc)
             monitor.set_gdl90_connected(False)
-        
+
         if stop_event.wait(timeout=interval):
             break
 
@@ -651,7 +658,7 @@ def process_ogn_beacon(raw_message):
                     else beacon["address"]
 
                 monitor.inc_ogn_recieved()
-                
+
                 udp_send(
                     callsign,
                     address_type,
@@ -693,7 +700,7 @@ def process_opensky_requests(interval: float = 10.0) -> None:
     while not stop_event.is_set():
         response = None
         snap = monitor.snapshot()
-        try:            
+        try:
             url = (
                 "https://opensky-network.org/api/states/all?lamin="
                 + str(snap.area_lat - snap.area_radius / 60)
@@ -750,7 +757,7 @@ def process_opensky_requests(interval: float = 10.0) -> None:
                         EMITTER_CATEGORY[str(category)],
                     )
                     monitor.set_opensky_connected(True)
-        
+
         except requests.RequestException as exc:
             if response is not None and response.headers.get("X-Rate-Limit-Retry-After-Seconds") is not None:
                 logger.error(
@@ -782,14 +789,14 @@ def process_softrf_flow() -> None:
         config['gdl90']['host'],
         config['softrf']['listen_port'],
     )
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as SoftRFSock:
-        SoftRFSock.settimeout(1.0)
-        SoftRFSock.bind(
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as SoftRfSock:
+        SoftRfSock.settimeout(1.0)
+        SoftRfSock.bind(
             (config['gdl90']['host'], int(config['softrf']['listen_port']))
         )
         while not stop_event.is_set():
             try:
-                data, _source = SoftRFSock.recvfrom(65535)
+                data, _source = SoftRfSock.recvfrom(65535)
             except TimeoutError:
                 monitor.set_softrf_connected(False)
                 continue
@@ -968,7 +975,7 @@ def udp_send(
         hspeed,
         vspeed,
         track,
-        l_emitter_category,
+        l_emitter_category
 ):
     """ sends GDL90 traffic report to UDP, exclude address if configured
     
@@ -1011,9 +1018,6 @@ def udp_send(
             binascii
                 formatted message ready to be sent    
         """
-    global gdl90_sent
-    global gdl90_connected
-
     # Does not send position if adsdress is exluded (your plane)
     if _exclude is not None and address == _exclude:
         return
@@ -1055,7 +1059,7 @@ def udp_send(
         )
     except OSError as exc:
         monitor.set_gdl90_connected(False)
-        logger.error("Unable to send UDP message")
+        logger.error("Unable to send UDP message %s", exc)
 
 if __name__ == "__main__":
     main()
