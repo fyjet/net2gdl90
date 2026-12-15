@@ -17,6 +17,7 @@ import json
 import inspect
 import os
 import requests
+from dataclasses import dataclass
 
 from ogn.client import AprsClient  # pylint: disable=import-error # type: ignore
 from ogn.parser import parse, AprsParseError  # pylint: disable=import-error # type: ignore
@@ -37,6 +38,114 @@ from gdl90py.messages.traffic_report import TrafficReportMessage
 VERSION = "@@VERSION@@"
 SCRIPTNAME = sys.argv[0]
 
+@dataclass
+class MonitorSnapshot:
+    gps: bool
+    ogn_connected: bool
+    softrf_connected: bool
+    softrf_recieved: int
+    ogn_recieved: int
+    opensky_connected: bool
+    opensky_recieved: int
+    gdl90_connected: bool
+    gdl90_sent: int
+    opensky_api_credits_plan: int
+    opensky_api_credits_remaining: int | str
+    area_lat: float
+    area_lon: float
+    area_radius: float
+
+class RuntimeMonitor:
+    """Thread-safe container for runtime status, area position, and counters."""
+
+    def __init__(self, area_lat: float, area_lon: float, area_radius: float) -> None:
+        self._lock = threading.Lock()
+        self._gps = False
+        self._ogn_connected = False
+        self._softrf_connected = False
+        self._softrf_recieved = 0
+        self._ogn_recieved = 0
+        self._opensky_connected = False
+        self._opensky_recieved = 0
+        self._gdl90_connected = False
+        self._gdl90_sent = 0
+        self._opensky_api_credits_plan = 0
+        self._opensky_api_credits_remaining: int | str = 0
+        self._area_lat = area_lat
+        self._area_lon = area_lon
+        self._area_radius = area_radius
+
+    def set_gps(self, active: bool) -> None:
+        with self._lock:
+            self._gps = active
+    
+    def set_gdl90_connected(self, active: bool) -> None:
+        with self._lock:
+            self._gdl90_connected = active
+
+    def set_ogn_connected(self, connected: bool) -> None:
+        with self._lock:
+            self._ogn_connected = connected
+
+    def set_opensky_connected(self, connected: bool) -> None:
+        with self._lock:
+            self._opensky_connected = connected
+
+    def set_softrf_connected(self, connected: bool) -> None:
+        with self._lock:
+            self._softrf_connected = connected
+
+    def update_area(self, lat: float, lon: float) -> None:
+        with self._lock:
+            self._area_lat = lat
+            self._area_lon = lon
+    
+    def get_area(self) -> tuple[float, float, float]:
+        with self._lock:
+            return self._area_lat, self._area_lon, self._area_radius
+
+    def inc_softrf_recieved(self) -> None:
+        with self._lock:
+            self._softrf_recieved += 1
+
+    def inc_ogn_recieved(self) -> None:
+        with self._lock:
+            self._ogn_recieved += 1
+
+    def inc_opensky_recieved(self) -> None:
+        with self._lock:
+            self._opensky_recieved += 1
+
+    def inc_gdl90_sent(self, count: int = 1) -> None:
+        with self._lock:
+            self._gdl90_sent += count
+
+    def update_opensky_credits_plan(self, plan: int) -> None:
+        with self._lock:
+            self._opensky_api_credits_plan = plan
+    
+    def update_opensky_credits_remaining(self, remaining: int | str) -> None:
+        with self._lock:
+            self._opensky_api_credits_remaining = remaining
+
+    def snapshot(self) -> MonitorSnapshot:
+        with self._lock:
+            return MonitorSnapshot(
+                gps=self._gps,
+                ogn_connected=self._ogn_connected,
+                softrf_connected=self._softrf_connected,
+                softrf_recieved=self._softrf_recieved,
+                ogn_recieved=self._ogn_recieved,
+                opensky_connected=self._opensky_connected,
+                opensky_recieved=self._opensky_recieved,
+                gdl90_connected=self._gdl90_connected,
+                gdl90_sent=self._gdl90_sent,
+                opensky_api_credits_plan=self._opensky_api_credits_plan,
+                opensky_api_credits_remaining=self._opensky_api_credits_remaining,
+                area_lat=self._area_lat,
+                area_lon=self._area_lon,
+                area_radius=self._area_radius,
+            )
 
 class TokenManager:
     """ TokenMAnager dedicated to opensky """
@@ -152,13 +261,15 @@ if not os.path.exists(prefix + "/etc/net2gdl90.conf"):
     print("Cannot find configuration file at ", prefix + "/etc/net2gdl90.conf")
     print("Stop")
     exit(1)
-# config.read(Path.home() / ".config" / "net2gdl90" / "parameters.conf")
 config.read(prefix + "/etc/net2gdl90.conf")
 
 stop_event = threading.Event()
-_area_lat = float(config['area']['lat'])
-_area_lon = float(config['area']['lon'])
-_area_radius = float(config['area']['radius'])
+
+monitor = RuntimeMonitor(
+    area_lat=float(config['area']['lat']),
+    area_lon=float(config['area']['lon']),
+    area_radius=float(config['area']['radius'])
+)
 
 """ Global UDP socket """
 UDPSock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -184,17 +295,6 @@ EMITTER_CATEGORY = {
 }
 
 """ Global statistics """
-opensky_api_credits_plan = 0
-opensky_api_credits_remaining = 0
-_gps = False
-softrf_connected = False
-softrf_recieved = 0
-ogn_connected = False
-ogn_recieved = 0
-opensky_connected = False
-opensky_recieved = 0
-gdl90_connected = False
-gdl90_sent = 0
 gdl90_last_sent = 0
 time_last = time.monotonic()
 
@@ -216,10 +316,12 @@ def _stop_ogn_client(client) -> None:
             except Exception:
                 pass
 
+
 def _handle_stop_signal(_signum, _frame) -> None:
     """Signal handler to trigger graceful shutdown."""
     stop_event.set()
     _stop_ogn_client(_ogn_client_ref)
+
 
 def main() -> None:
     """ Main function """
@@ -237,6 +339,8 @@ def main() -> None:
         print("Exclude address: ", _exclude)
 
     print("\rStop by pressing Ctrl+C            ")
+    print()
+    print("GPS SoftRF OpGlN OpSky rem GDL90st rate")
 
     softrf_thread = None
     opensky_thread = None
@@ -280,15 +384,18 @@ def main() -> None:
 
     if not args.no_ogn:
         def _build_ogn_client() -> AprsClient:
+            snap = monitor.snapshot()
+            aprs_filter="r/" + str(snap.area_lat) + "/" + str(snap.area_lon) + "/" + str(snap.area_radius)
             client = AprsClient(
                 aprs_user=config['ogn']['aprs_user'],
-                aprs_filter="r/" + str(_area_lat) + "/" + str(_area_lon) + "/" + str(_area_radius),
+                aprs_filter=aprs_filter,
             )
+            logger.debug(f"Starting OGN client {aprs_filter}")
             client.connect()
             return client
 
         def _run_ogn() -> None:
-            global _ogn_client_ref, ogn_connected
+            global _ogn_client_ref
             client = None
 
             while not stop_event.is_set():
@@ -296,7 +403,7 @@ def main() -> None:
                     if client is None:
                         client = _build_ogn_client()
                         _ogn_client_ref = client
-                        ogn_connected = True
+                        monitor.set_ogn_connected(True)
 
                     client.run(
                         callback=process_ogn_beacon,
@@ -307,7 +414,7 @@ def main() -> None:
                         break
                     logger.debug("OGN client loop interrupted: %s", exc)
                 finally:
-                    ogn_connected = False
+                    monitor.set_ogn_connected(False)
                     _stop_ogn_client(client)
                     client = None
                     _ogn_client_ref = None
@@ -362,19 +469,9 @@ def statistics(interval: float = 1.0) -> None:
 
         None
     """
-    global opensky_connected
-    global opensky_api_credits_plan
-    global opensky_api_credits_remaining
-    global _gps
-    global softrf_connected
-    global softrf_recieved
-    global opensky_recieved
-    global gdl90_connected
-    global gdl90_sent
     global gdl90_last_sent
     global time_last
-    global ogn_connected
-
+    
     # Colors codes
     err = f"\033[0;37;41m"
     ok = f"\033[0;37;42m"
@@ -382,45 +479,43 @@ def statistics(interval: float = 1.0) -> None:
     normal = f"\033[0m"
     
     while not stop_event.is_set():
-        if _gps:
-            gps_state = f"{ok}GPS{normal}"
-        else:
-            gps_state = f"{err}GPS{normal}"
-
+        snap = monitor.snapshot()
+        gps_state = f"{ok} OK{normal}" if snap.gps else f"{err}ERR{normal}"
+        
         if args.no_ogn:
-            ogn_state = f"{inact}OGN--OFF{normal}"
-        elif ogn_connected:
-            ogn_state = f"{ok}OGN{ogn_recieved:5}{normal}"
+            ogn_state = f"{inact}-OFF-{normal}"
+        elif snap.ogn_connected:
+            ogn_state = f"{ok}{snap.ogn_recieved:5}{normal}"
         else:
-            ogn_state = f"{err}OGN{ogn_recieved:5}{normal}"
+            ogn_state = f"{err}{snap.ogn_recieved:5}{normal}"
 
         if args.no_softrf:
-            softrf_state = f"{inact}SoftRF--OFF{normal}"
-        elif softrf_connected:
-            softrf_state = f"{ok}SoftRF{softrf_recieved:5}{normal}"
+            softrf_state = f"{inact}-OFF--{normal}"
+        elif snap.softrf_connected:
+            softrf_state = f"{ok}{snap.softrf_recieved:6}{normal}"
         else:
-            softrf_state = f"{err}SoftRF{softrf_recieved:5}{normal}"
+            softrf_state = f"{err}{snap.softrf_recieved:6}{normal}"
 
         if args.no_opensky:
-            opensky_state = f"{inact}OpenSky-----------OFF{normal}"
-        elif opensky_connected:
-            opensky_state = f"{ok}OpenSky{opensky_recieved:4} {opensky_api_credits_remaining:4}/{opensky_api_credits_plan:4}{normal}"
+            opensky_state = f"{inact}-------OFF{normal}"
+        elif snap.opensky_connected:
+            opensky_state = f"{ok}{snap.opensky_recieved:4} {snap.opensky_api_credits_remaining:4}{normal}"
         else:
-            opensky_state = f"{err}OpenSky{opensky_recieved:4} {opensky_api_credits_remaining:4}/{opensky_api_credits_plan:4}{normal}"
+            opensky_state = f"{err}{snap.opensky_recieved:4} {snap.opensky_api_credits_remaining:4}{normal}"
 
         # Compute GDL90 rate
         now_mono = time.monotonic()
         elapsed = now_mono - time_last
-        rate = round((gdl90_sent - gdl90_last_sent) / elapsed, 1) if elapsed > 0 else 0.0
+        rate = round((snap.gdl90_sent - gdl90_last_sent) / elapsed, 1) if elapsed > 0 else 0.0
         time_last = now_mono
-        gdl90_last_sent = gdl90_sent
-        if gdl90_connected:
-            gdl90_state = f"{ok}GDL90{gdl90_sent:5} {rate:4}/s{normal}"
+        gdl90_last_sent = snap.gdl90_sent
+        if snap.gdl90_connected:
+            gdl90_state = f"{ok}{snap.gdl90_sent:5} {rate:4}/s{normal}"
         else:
-            gdl90_state = f"{err}GDL90{gdl90_sent:5} {rate:4}/s{normal}"
+            gdl90_state = f"{err}{snap.gdl90_sent:5} {rate:4}/s{normal}"
 
         print(
-            f"\r{gps_state} {softrf_state} {ogn_state} {opensky_state} {gdl90_state}  ",
+            f"\r{gps_state} {softrf_state} {ogn_state} {opensky_state} {gdl90_state} ",
             end="",
             flush=True,
         )
@@ -430,8 +525,7 @@ def statistics(interval: float = 1.0) -> None:
 
 
 def update_position() -> None:
-    """ Requests position from Termux API, only for Android system and update
-        global variables _area_lat and _area_lon
+    """ Requests position from Termux API, only for Android system
 
         Parameters
         ----------
@@ -443,10 +537,6 @@ def update_position() -> None:
 
         None
     """
-    global _gps
-    global _area_lat
-    global _area_lon
-
     if platform.system() != "Android":
         return
 
@@ -464,9 +554,8 @@ def update_position() -> None:
         if position.get('API_ERROR') is not None:
             logger.error(position.get('API_ERROR'))
         if lat is not None and lon is not None:
-            _area_lat = float(lat)
-            _area_lon = float(lon)
-            _gps = True
+            monitor.update_area(float(lat),float(lon))
+            monitor.set_gps(True)
 
     except subprocess.CalledProcessError as e:
         logger.error(
@@ -489,22 +578,19 @@ def gdl90_keepalive(interval: float = 10.0) -> None:
 
         None
     """
-    global gdl90_sent
-    global gdl90_connected
-
     while not stop_event.is_set():
         try:
             UDPSock.sendto(
                 binascii.unhexlify(get_heartbeat_message()),
                 (config['gdl90']['host'], int(config['gdl90']['port'])),
             )
-            gdl90_sent += 1
-            gdl90_connected = True
-
+            monitor.inc_gdl90_sent()
+            monitor.set_gdl90_connected(True)
+        
         except Exception as exc:
             logger.error("GDL90 keepalive rror : %s", exc)
-            gdl90_connected = False
-
+            monitor.set_gdl90_connected(False)
+        
         if stop_event.wait(timeout=interval):
             break
 
@@ -523,8 +609,6 @@ def process_ogn_beacon(raw_message):
 
         None
     """
-    global ogn_recieved
-
     try:
         beacon = parse(raw_message)
     except AprsParseError:
@@ -566,8 +650,8 @@ def process_ogn_beacon(raw_message):
                 address = "000000" if (beacon.get("address") is None) \
                     else beacon["address"]
 
-                ogn_recieved += 1
-
+                monitor.inc_ogn_recieved()
+                
                 udp_send(
                     callsign,
                     address_type,
@@ -602,42 +686,38 @@ def process_opensky_requests(interval: float = 10.0) -> None:
 
         None
     """
-    global opensky_api_credits_plan
-    global opensky_api_credits_remaining
-    global opensky_recieved
-    global opensky_connected
-
     logger.info(
         "Starting thread OpenSky, listen API with client_id %s",
         config['opensky']['client_id'],
     )
     while not stop_event.is_set():
         response = None
-        try:
+        snap = monitor.snapshot()
+        try:            
             url = (
                 "https://opensky-network.org/api/states/all?lamin="
-                + str(_area_lat - _area_radius / 60)
+                + str(snap.area_lat - snap.area_radius / 60)
                 + "&lomin="
-                + str(_area_lon - _area_radius / 60)
+                + str(snap.area_lon - snap.area_radius / 60)
                 + "&lamax="
-                + str(_area_lat + _area_radius / 60)
+                + str(snap.area_lat + snap.area_radius / 60)
                 + "&lomax="
-                + str(_area_lon + _area_radius / 60)
+                + str(snap.area_lon + snap.area_radius / 60)
             )
 
             if config['opensky']['client_id'] == "":  # Anonymous connection
                 response = requests.get(url, timeout=2)
-                opensky_api_credits_plan = 400
+                monitor.update_opensky_credits_plan(400)
             else:  # Authentified user
                 tokens = TokenManager(
                     config['opensky']['client_id'],
                     config['opensky']['client_secret'],
                 )
                 response = requests.get(url, headers=tokens.headers(), timeout=2)
-                opensky_api_credits_plan = 4000
+                monitor.update_opensky_credits_plan(4000)
 
             if response.headers.get("X-Rate-Limit-Remaining") is not None:
-                opensky_api_credits_remaining = response.headers["X-Rate-Limit-Remaining"]
+                monitor.update_opensky_credits_remaining(response.headers["X-Rate-Limit-Remaining"])
 
             for state in response.json()['states']:
                 if state[1] != '':
@@ -655,7 +735,7 @@ def process_opensky_requests(interval: float = 10.0) -> None:
                         else state[11]
                     category = state[16]
 
-                    opensky_recieved += 1
+                    monitor.inc_opensky_recieved()
 
                     udp_send(
                         callsign,
@@ -669,8 +749,8 @@ def process_opensky_requests(interval: float = 10.0) -> None:
                         true_track,
                         EMITTER_CATEGORY[str(category)],
                     )
-                    opensky_connected = True
-
+                    monitor.set_opensky_connected(True)
+        
         except requests.RequestException as exc:
             if response is not None and response.headers.get("X-Rate-Limit-Retry-After-Seconds") is not None:
                 logger.error(
@@ -678,7 +758,7 @@ def process_opensky_requests(interval: float = 10.0) -> None:
                     int(response.headers["X-Rate-Limit-Retry-After-Seconds"]) / 60,
                 )
             logger.error("OpenSky API call error : %s", exc)
-            opensky_connected = False
+            monitor.set_opensky_connected(False)
 
         if stop_event.wait(timeout=interval):
             break
@@ -697,10 +777,6 @@ def process_softrf_flow() -> None:
 
         None
     """
-    global softrf_recieved
-    global softrf_connected
-    global gdl90_connected
-
     logger.info(
         "Starting thread SoftRF, listen GDL90 on %s/%s",
         config['gdl90']['host'],
@@ -715,26 +791,26 @@ def process_softrf_flow() -> None:
             try:
                 data, _source = SoftRFSock.recvfrom(65535)
             except TimeoutError:
-                softrf_connected = False
+                monitor.set_softrf_connected(False)
                 continue
             except OSError:
-                softrf_connected = False
+                monitor.set_softrf_connected(False)
                 if stop_event.is_set():
                     break
                 raise
 
             logger.debug("SoftRF recieved %i", len(data))
-            softrf_recieved += 1
-            softrf_connected = True
+            monitor.inc_softrf_recieved()
+            monitor.set_softrf_connected(True)
             if not stop_event.is_set():
                 try:
                     UDPSock.sendto(
                         data,
                         (config['gdl90']['host'], int(config['gdl90']['port'])),
                     )
-                    gdl90_connected = True
+                    monitor.set_gdl90_connected(True)
                 except OSError:
-                    gdl90_connected = False
+                    monitor.set_gdl90_connected(False)
                     if stop_event.is_set():
                         break
                     raise
@@ -960,9 +1036,9 @@ def udp_send(
             ),
             (config['gdl90']['host'], int(config['gdl90']['port'])),
         )
-        gdl90_sent += 1
-        gdl90_connected = True
-
+        monitor.inc_gdl90_sent()
+        monitor.set_gdl90_connected(True)
+        
         logger.info(
             "UDP packet sent from %s %s %i %s %f %f %f %f %f %f %i",
             inspect.stack()[1].function,
@@ -978,7 +1054,7 @@ def udp_send(
             l_emitter_category
         )
     except OSError as exc:
-        gdl90_connected = False
+        monitor.set_gdl90_connected(False)
         logger.error("Unable to send UDP message")
 
 if __name__ == "__main__":
