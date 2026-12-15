@@ -30,6 +30,7 @@ GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next).
     * Horizontal speed
 * Exclude specific transponder address
 * Continue to work if one localization system is unavailable
+* One line control panel
 * Tested with SDVFRNext
 
 ## How it works?
@@ -70,7 +71,7 @@ Configuration fields
 * [OpenSky](README.md#opensky)
 * [T-echo GDL90 over BLE](README.md#t-echo-gdl90-over-ble)
 * [Transponder addresses](README.md#transponder-addresses)
-* [Navigation application](README.md#navigation-application)
+* [Applications startup](README.md#applications-startup)
 
 Open Glider Network does not need configuration.
 
@@ -148,7 +149,7 @@ Like other systems (SafeSky, for example), your own transponder needs to be excl
 xpdr = 000000 FJ-XXX,123456 FJ-YYY
 ```
 
-### Navigation application
+### Applications startup
 
 You can use app like **Dev Tools** (available in Play Store) to find PackageName and MainLauncherActivity.
 
@@ -156,11 +157,13 @@ You can use app like **Dev Tools** (available in Play Store) to find PackageName
 | field | unit | mandatory ||
 |---|---|---|---|
 | app.app_activity_class | string ||
+| bridge_activity_class | string ||
 
-Example for SDVFRNext:
+Example for SDVFRNext and Communication bridge pro:
 ```ini
 [app]
 app_activity_class = fr.skydreamsoft.sdvfrnext/fr.skydreamsoft.sdvfrnext.activities.LoginActivity
+bridge_activity_class = masar.bluetoothbridge.pro/masar.bluetoothbridge.pro.main
 ```
 
 ## Run and fly
