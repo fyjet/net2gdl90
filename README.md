@@ -46,8 +46,7 @@ It runs inside [Termux](https://termux.dev/en/) on your Android device.
 2. Run F-Droid app, and install these 3 applications: **Termux**, **Termux:API** and **Termux:Widget**
 3. Open Termux on your phone and type commands
 ```bash
-pkg install -y wget
-wget -qO- https://raw.githubusercontent.com/fyjet/net2gdl90/refs/heads/main/install.sh | bash 
+pkg install -y wget && wget -qO- https://raw.githubusercontent.com/fyjet/net2gdl90/refs/heads/main/install.sh | bash 
 ```
 4. Add widget **Termux:Widget** in your screen, and click refresh button
 5. Tap `net2gdl90` in widget
