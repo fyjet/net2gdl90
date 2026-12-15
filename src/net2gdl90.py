@@ -40,6 +40,7 @@ SCRIPTNAME = sys.argv[0]
 
 @dataclass
 class MonitorSnapshot:
+    """Monitor snapsho variables"""
     gps: bool
     ogn_connected: bool
     softrf_connected: bool
@@ -76,59 +77,73 @@ class RuntimeMonitor:
         self._area_radius = area_radius
 
     def set_gps(self, active: bool) -> None:
+        """Set GPS state"""
         with self._lock:
             self._gps = active
 
     def set_gdl90_connected(self, active: bool) -> None:
+        """Set GDL90 state"""
         with self._lock:
             self._gdl90_connected = active
 
     def set_ogn_connected(self, connected: bool) -> None:
+        """Set OGN state"""
         with self._lock:
             self._ogn_connected = connected
 
     def set_opensky_connected(self, connected: bool) -> None:
+        """Set Opensky state"""
         with self._lock:
             self._opensky_connected = connected
 
     def set_softrf_connected(self, connected: bool) -> None:
+        """Set SoftRF state"""
         with self._lock:
             self._softrf_connected = connected
 
     def update_area(self, lat: float, lon: float) -> None:
+        """Update area center coordinates"""
         with self._lock:
             self._area_lat = lat
             self._area_lon = lon
 
     def get_area(self) -> tuple[float, float, float]:
+        """Returns aread lat lon and raduis"""
         with self._lock:
             return self._area_lat, self._area_lon, self._area_radius
 
     def inc_softrf_recieved(self) -> None:
+        """Increments softrf recieved packets"""
         with self._lock:
             self._softrf_recieved += 1
 
     def inc_ogn_recieved(self) -> None:
+        """Increments OGN recieved packets"""
         with self._lock:
             self._ogn_recieved += 1
 
     def inc_opensky_recieved(self) -> None:
+        """Increments opensky recieved packets"""
         with self._lock:
             self._opensky_recieved += 1
 
     def inc_gdl90_sent(self, count: int = 1) -> None:
+        """Increments GDL90 sent packets"""
         with self._lock:
             self._gdl90_sent += count
 
     def update_opensky_credits_plan(self, plan: int) -> None:
+        """Update opensky credits plan"""
         with self._lock:
             self._opensky_api_credits_plan = plan
 
     def update_opensky_credits_remaining(self, remaining: int | str) -> None:
+        """UPdate opensky credits remaining"""
         with self._lock:
             self._opensky_api_credits_remaining = remaining
 
     def snapshot(self) -> MonitorSnapshot:
+        """Get snapshot of values"""
         with self._lock:
             return MonitorSnapshot(
                 gps=self._gps,
@@ -276,22 +291,10 @@ UDPSock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
 """ Mapping between OGN aircraft_type and GDL90 emitter_category """
 EMITTER_CATEGORY = {
-    "0": 0,
-    "1": 9,
-    "2": 1,
-    "3": 7,
-    "4": 11,
-    "5": 1,
-    "6": 12,
-    "7": 12,
-    "8": 1,
-    "9": 5,
-    "A": 0,
-    "B": 10,
-    "C": 10,
-    "D": 0,
-    "E": 18,
-    "F": 19,
+    "0": 0,  "1": 9, "2": 1,  "3": 7,
+    "4": 11, "5": 1, "6": 12, "7": 12,
+    "8": 1,  "9": 5, "A": 0,  "B": 10,
+    "C": 10, "D": 0, "E": 18, "F": 19,
 }
 
 """ Global statistics """
@@ -391,7 +394,7 @@ def main() -> None:
                 aprs_user=config['ogn']['aprs_user'],
                 aprs_filter=aprs_filter,
             )
-            logger.debug(f"Starting OGN client {aprs_filter}")
+            logger.debug("Starting OGN client %s", aprs_filter)
             client.connect()
             return client
 
@@ -480,10 +483,10 @@ def statistics(interval: float = 1.0) -> None:
     global time_last
 
     # Colors codes
-    err = f"\033[0;37;41m"
-    ok = f"\033[0;37;42m"
-    inact = f"\033[30m"
-    normal = f"\033[0m"
+    err = "\033[0;37;41m"
+    ok = "\033[0;37;42m"
+    inact = "\033[30m"
+    normal = "\033[0m"
 
     while not stop_event.is_set():
         snap = monitor.snapshot()
@@ -506,9 +509,11 @@ def statistics(interval: float = 1.0) -> None:
         if args.no_opensky:
             opensky_state = f"{inact}-------OFF{normal}"
         elif snap.opensky_connected:
-            opensky_state = f"{ok}{snap.opensky_recieved:4} {snap.opensky_api_credits_remaining:4}{normal}"
+            opensky_state = f"{ok}{snap.opensky_recieved:4} {snap.opensky_api_credits_remaining:4}\
+                {normal}"
         else:
-            opensky_state = f"{err}{snap.opensky_recieved:4} {snap.opensky_api_credits_remaining:4}{normal}"
+            opensky_state = f"{err}{snap.opensky_recieved:4} {snap.opensky_api_credits_remaining:4}\
+                {normal}"
 
         # Compute GDL90 rate
         now_mono = time.monotonic()
@@ -759,7 +764,8 @@ def process_opensky_requests(interval: float = 10.0) -> None:
                     monitor.set_opensky_connected(True)
 
         except requests.RequestException as exc:
-            if response is not None and response.headers.get("X-Rate-Limit-Retry-After-Seconds") is not None:
+            if response is not None and response.headers.get(
+                "X-Rate-Limit-Retry-After-Seconds") is not None:
                 logger.error(
                     "OpenSky API credits are empty, retry after %f minutes",
                     int(response.headers["X-Rate-Limit-Retry-After-Seconds"]) / 60,
@@ -1042,7 +1048,7 @@ def udp_send(
         )
         monitor.inc_gdl90_sent()
         monitor.set_gdl90_connected(True)
-        
+
         logger.info(
             "UDP packet sent from %s %s %i %s %f %f %f %f %f %f %i",
             inspect.stack()[1].function,
