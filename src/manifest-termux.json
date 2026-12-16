@@ -41,6 +41,11 @@
 		"opt/gdl90py/messages/uplink_data.py": { "source": "gdl90py/messages/uplink_data.py"},
 		"opt/gdl90py/utils/bitarray.py": { "source": "gdl90py/utils/bitarray.py"},
 		"opt/gdl90py/utils/gdl90.py": { "source": "gdl90py/utils/gdl90.py"},
+		"opt/monitor/__init__.py": { "source": "monitor/__init__.py"},
+		"opt/monitor/runtime.py": { "source": "monitor/runtime.py"},
+		"opt/conman/__init__.py": { "source": "conman/__init__.py"},
+		"opt/conman/con_ogn.py": { "source": "conman/con_ogn.py"},
+		"opt/conman/con_opensky.py": { "source": "conman/con_opensky.py"},
 		"bin/net2gdl90": { 
 			"source" : "net2gdl90.sh",
 			"perm": "755"
