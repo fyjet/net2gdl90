@@ -1,4 +1,5 @@
 .PHONY: clean build
+.DEFAULT_GOAL := build
 
 VERSION := $(shell cat VERSION)
 
