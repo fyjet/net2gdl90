@@ -5,8 +5,27 @@ set -u
 xpdr_all=$(grep -E ^"xpdr = " $PREFIX/etc/net2gdl90.conf | sed "s/xpdr\s*=\s*//" | sed s/\"//g)
 IFS=',' read -r -a xpdrs <<< "$xpdr_all"
 
-app_activity_class=$(grep -E ^"app_activity_class = " $PREFIX/etc/net2gdl90.conf | sed "s/app_activity_class\s* =\s*//" | sed s/\"//g)
-bridge_activity_class=$(grep -E ^"bridge_activity_class = " $PREFIX/etc/net2gdl90.conf | sed "s/bridge_activity_class\s* =\s*//" | sed s/\"//g)
+grep -E ^"app_navigation_activity_class = " $PREFIX/etc/net2gdl90.conf > /dev/null 2>&1
+if [ $? -eq 0 ]; then
+  app_navigation_activity_class=$(grep -E ^"app_navigation_activity_class = " $PREFIX/etc/net2gdl90.conf | sed "s/app_navigation_activity_class\s* =\s*//" | sed s/\"//g)
+fi
+
+grep -E ^"app_1_activity_class = " $PREFIX/etc/net2gdl90.conf > /dev/null 2>&1
+if [ $? -eq 0 ]; then
+  app_1_activity_class=$(grep -E ^"app_1_activity_class = " $PREFIX/etc/net2gdl90.conf | sed "s/app_1_activity_class\s* =\s*//" | sed s/\"//g)
+fi
+
+grep -E ^"app_2_activity_class = " $PREFIX/etc/net2gdl90.conf > /dev/null 2>&1
+if [ $? -eq 0 ]; then
+  app_2_activity_class="$(grep -E ^'app_2_activity_class = ' $PREFIX/etc/net2gdl90.conf | sed 's/app_2_activity_class\s* =\s*//' | sed s/\"//g)"
+fi
+
+grep -E ^"cli_arguments = " $PREFIX/etc/net2gdl90.conf > /dev/null 2>&1
+if [ $? -eq 0 ]; then
+  cli_arguments="$(grep -E ^'cli_arguments = ' $PREFIX/etc/net2gdl90.conf | sed 's/cli_arguments\s* =\s*//' | sed s/\"//g)"
+else
+  cli_arguments=""
+fi
 
 declare -A aparams=([$tgc_activity_dialog]="true")
 declare -a activity=()
@@ -62,16 +81,22 @@ while true; do
     done
     # Close dialogbox
     tg_activity_finish "$aid" 2>/dev/null || true
-    # Launch navigation application if defined in configuration file
-    if [ "$app_activity_class" != "" ]; then
-	    am start --user 0 -n $app_activity_class
+    # LAunch applicaitons if defined in configuration file
+    # Launch app 1
+    if [ -v app_1_activity_class ]; then
+      am start --user 0 -n $app_1_activity_class > /dev/null 2>&1
     fi
-    if [ "$bridge_activity_class" != "" ]; then
-	    am start --user 0 -n $bridge_activity_class
+    # Launch app 2
+    if [ -v app_2_activity_class ]; then
+      am start --user 0 -n $app_2_activity_class > /dev/null 2>&1
+    fi
+    # Launch navigation application
+    if [ -v app_navigation_activity_class ]; then
+      am start --user 0 -n $app_navigation_activity_class > /dev/null 2>&1
     fi
     cd $PREFIX/opt
     # Run net2gdl90
-    python net2gdl90.py -e "$param"
+    python net2gdl90.py -e "$param" $cli_arguments
     exit 0
   fi
 done
