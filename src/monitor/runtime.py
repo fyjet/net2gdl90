@@ -10,8 +10,10 @@ class MonitorSnapshot: # pylint: disable=too-many-instance-attributes # type: ig
 
     gps: bool
     ogn_connected: bool
-    softrf_connected: bool
-    softrf_recieved: int
+    gdl90in1_connected: bool
+    gdl90in1_recieved: int
+    gdl90in2_connected: bool
+    gdl90in2_recieved: int
     ogn_recieved: int
     opensky_connected: bool
     opensky_recieved: int
@@ -31,8 +33,10 @@ class RuntimeMonitor: # pylint: disable=too-many-instance-attributes # type: ign
         self._lock = threading.Lock()
         self._gps = False
         self._ogn_connected = False
-        self._softrf_connected = False
-        self._softrf_recieved = 0
+        self._gdl90in1_connected = False
+        self._gdl90in1_recieved = 0
+        self._gdl90in2_connected = False
+        self._gdl90in2_recieved = 0
         self._ogn_recieved = 0
         self._opensky_connected = False
         self._opensky_recieved = 0
@@ -64,10 +68,15 @@ class RuntimeMonitor: # pylint: disable=too-many-instance-attributes # type: ign
         with self._lock:
             self._opensky_connected = connected
 
-    def set_softrf_connected(self, connected: bool) -> None:
+    def set_gdl90in1_connected(self, connected: bool) -> None:
         """Set SoftRF state"""
         with self._lock:
-            self._softrf_connected = connected
+            self._gdl90in1_connected = connected
+    
+    def set_gdl90in2_connected(self, connected: bool) -> None:
+        """Set ADB-B state"""
+        with self._lock:
+            self._gdl90in2_connected = connected
 
     def update_area(self, lat: float, lon: float) -> None:
         """Update area center coordinates"""
@@ -80,10 +89,15 @@ class RuntimeMonitor: # pylint: disable=too-many-instance-attributes # type: ign
         with self._lock:
             return self._area_lat, self._area_lon, self._area_radius
 
-    def inc_softrf_recieved(self) -> None:
-        """Increments softrf recieved packets"""
+    def inc_gdl90in1_recieved(self) -> None:
+        """Increments gdl90in1 recieved packets"""
         with self._lock:
-            self._softrf_recieved += 1
+            self._gdl90in1_recieved += 1
+    
+    def inc_gdl90in2_recieved(self) -> None:
+        """Increments gdl90in2 recieved packets"""
+        with self._lock:
+            self._gdl90in2_recieved += 1
 
     def inc_ogn_recieved(self) -> None:
         """Increments OGN recieved packets"""
@@ -116,8 +130,10 @@ class RuntimeMonitor: # pylint: disable=too-many-instance-attributes # type: ign
             return MonitorSnapshot(
                 gps=self._gps,
                 ogn_connected=self._ogn_connected,
-                softrf_connected=self._softrf_connected,
-                softrf_recieved=self._softrf_recieved,
+                gdl90in1_connected=self._gdl90in1_connected,
+                gdl90in1_recieved=self._gdl90in1_recieved,
+                gdl90in2_connected=self._gdl90in2_connected,
+                gdl90in2_recieved=self._gdl90in2_recieved,
                 ogn_recieved=self._ogn_recieved,
                 opensky_connected=self._opensky_connected,
                 opensky_recieved=self._opensky_recieved,
