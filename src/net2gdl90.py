@@ -130,9 +130,9 @@ config.read(prefix + "/etc/net2gdl90.conf")
 stop_event = threading.Event()
 
 monitor = runtime.RuntimeMonitor(
-    area_lat=float(config["area"]["lat"]),
-    area_lon=float(config["area"]["lon"]),
-    area_radius=float(config["area"]["radius"]),
+    area_lat=float(config["conf"]["lat"]),
+    area_lon=float(config["conf"]["lon"]),
+    area_radius=float(config["conf"]["radius"]),
 )
 
 """ Global UDP socket """
@@ -367,7 +367,7 @@ def statistics(interval: float = 1.0) -> None: # pylint: disable=too-many-branch
     # Colors codes
     err = "\033[0;37;41m"
     ok = "\033[0;37;42m"
-    inact = "\033[30m"
+    inact = "\033[36m"
     normal = "\033[0m"
 
     while not stop_event.is_set():
@@ -396,7 +396,7 @@ def statistics(interval: float = 1.0) -> None: # pylint: disable=too-many-branch
             gdl90in2_state = f"{err}{snap.gdl90in2_recieved:6}{normal}"
 
         if args.no_opensky:
-            opensky_state = f"{inact}-------OFF{normal}"
+            opensky_state = f"{inact}-----OFF-{normal}"
         elif snap.opensky_connected:
             opensky_state = (
                 f"{ok}{snap.opensky_recieved:4}"

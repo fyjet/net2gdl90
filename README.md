@@ -10,8 +10,8 @@
 
 [Installation](INSTALL.md) | [Development](DEVELOP.md)
 
-Stream real-time air traffic from Open Glider Network (OGN) APRS and OpenSky API as 
-GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next).
+Stream real-time air traffic from Open Glider Network (OGN) APRS and OpenSky API and other GDL90 
+sources as GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next).
 
 <center><img src="img/traffic.jpg" alt="Traffic example in SDVFRNext"></center>
 
@@ -21,7 +21,7 @@ GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next).
 * Get realtime aircrafts positions from various sources
     * Open Glider Network APRS
     * OpenSky API
-    * SoftRF GDL90 BLE devide (T-Echo)
+    * Two GDL90 input (SoftRF GDL90 BLE device (T-Echo) and Avare ADSB for example)
 * Publish aggregated realtime traffic in GDL90 format (UDP/4000, configurable) on android device
     * Position
     * Altitude
@@ -33,9 +33,23 @@ GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next).
 * One line control panel
 * Tested with SDVFRNext
 
+Example of detection chain:
+```mermaid
+flowchart LR
+  FLARM[Aircraft FLARM] -->|FLARM| SOFTRF
+  SOFTRF[SoftRF] -->|BLE| COMBRIDGE[Communication Bridge Pro]
+  COMBRIDGE -->|GDL90| NET2GDL90[Net2GDL90]
+  MODES[Aircraft XPDR mode S] --> |ADS-B| SDR
+  SDR[Software Defined Radio device] --> |USB| AVAREADSB
+  AVAREADSB[Avare ADSB] -->|GDL90| NET2GDL90
+  OGN[Open Glider Network] -->|APRS| NET2GDL90
+  K[OpenSky API] -->|HTTPS| NET2GDL90
+  NET2GDL90 --> |GDL90| SDVFE[SDVFRNext]
+```
+
 ## How it works?
 
-This Python script runs on an Android mobile device (phone or tablet) with internet access. It connects to the Open Glider Network APRS server and the OpenSky API, publishing real-time traffic over a UDP socket in Garmin Data Link 90 format.
+This Python script runs on an Android mobile device (phone or tablet) with internet access to connect to the Open Glider Network APRS server and the OpenSky API, and/or accepts up to two GDL90 sources (radio or other sources). It aggregates all traffic and publishes it in real time over a UDP socket in Garmin GDL90 format for navigation applications.
 
 It runs inside [Termux](https://termux.dev/en/) on your Android device.
 
@@ -66,17 +80,20 @@ The configuration file is located at `$PREFIX/etc/net2gdl90.conf`. You can set t
 > Configuration uses INI file syntax.
 
 Configuration fields
-* [Initial position](README.md#initial-position)
+* [Global configuration](README.md#global_configuration)
+* [Open Glider Network](README.md#open-glider-networkj)
 * [OpenSky](README.md#opensky)
-* [T-echo GDL90 over BLE](README.md#t-echo-gdl90-over-ble)
+* [GDL90](README.md#gdl90)
 * [Transponder addresses](README.md#transponder-addresses)
 * [Applications startup](README.md#applications-startup)
 
 Open Glider Network does not need configuration.
 
-### Initial position
+### Global configuration
 
 `Net2gdl90` reads your position from the internal GPS at startup to request nearby aircraft within a set radius (in nautical miles). If your device does not have built-in GPS, you can configure an initial position.
+
+You can specify command line arguments, for example to deactiviate a collector, or change log level. See `python $PREFIX/opt/net2gdl90.py --help`for arguments list.
 
 > [!Note]
 > Position is not refreshed during flight, so choose the radius carefully based on your aircraft's speed.
@@ -87,13 +104,17 @@ Open Glider Network does not need configuration.
 | area.lat | degrees with decimals | yes ||
 | area.lon | degrees with decimals | yes ||
 | area.radius | nautical miles | yes | radius around lat,lon |
+| cli_arguments | string with double quote | yes | can be empty. Specify options for net2gdl90.py |
 
 Example:
 ```ini
-[area]
+[conf]
 lat = 49.01
 lon = 2.55
 radius = 150
+# Command line, example to stop OGN and OPENSKY collectors
+# "--no-ogn --no-opensky"
+cli_arguments = ""
 ```
 
 ### Opensky
@@ -119,20 +140,39 @@ client_id =
 client_secret = 
 ```
 
-### T-Echo GDL90 over BLE
+### GDL90
 
-T-Echo run [SoftRF Bagde Edition](https://github.com/lyusupov/SoftRF/wiki/Badge-Edition). It listen to direct radio protocols FLARM ou OGN (and some others, se softrf wensite). Trafic flow is sent in GDL90 over Bluetooth Low Energy to Android device. A bridge application is used to resend GDL90 from BLE to UPD socket, to be red by navigation app.
+`Net2gdl90` sends aircraft positions over UDP port 4000 and can handle up to two incoming GDL90 streams (listening on different UDP ports).
 
-With Net2GDL90, we can aggregate SotRF traffic to othr sources and send in GDL90 format.
+Example with SoftRF as the first GDL90 input and Avare ADSB as the second GDL90 input:
+* T-Echo runs [SoftRF Bagde Edition](https://github.com/lyusupov/SoftRF/wiki/Badge-Edition). It listens to direct radio protocols such as FLARM or OGN (and others; see the SoftRF website). Traffic data is sent as GDL90 over Bluetooth Low Energy to the Android device. A bridge application is used to forward GDL90 from BLE to UDP port 4010.
+* [Avare ADSB](https://hiz.ch/index.php/adsb-receiver-avare-adsb) reads ADS-B data from a plugged-in SDR device and sends it to UDP port 4020 as GDL90.
 
 | field | unit | mandatory ||
 |---|---|---|---|
-| softrf.listen_port | number | yes | Set 4010 |
+| host | string | yes | IP to bind/listen, should be 127.0.0.1 |
+| out_port | int | yes | GDL90 OUTPUT UDP port, should be 4000 |
+| in1_alias | string | first GDL90 Input alias, example: **SoftRF**. This name is used un dashbord, keep it < 5 characters |
+| in1_port | int | first GDL90 Input listening port, example: **4010** (sender must be sponfigured with thes value) |
+| in2_alias | string | second GDL90 Input alias, example: **ADSB**. This name is used un dashbord, keep it < 5 characters |
+| in2_port | int | second GDL90 Input listening port, example: **4020** (sender must be sponfigured with thes value) |
 
 Example:
 ```ini
-[softrf]
-listen_port = 4010
+[gdl90]
+# GDL 90 UDP port and address binding
+host = 127.0.0.1
+out_port = 4000
+# GDL90 keepalive interval, in seconds
+out_keepalive_interval = 10
+
+# GDL90 INPUT 1
+in1_alias = SoftRf
+in1_port = 4010
+
+# GDL90 INPUT 2
+in2_alias = ADSB
+in2_port = 4020
 ```
 
 ### Transponder addresses
@@ -141,7 +181,7 @@ Like other systems (SafeSky, for example), your own transponder needs to be excl
 
 | field | unit | mandatory ||
 |---|---|---|---|
-| xpdr.xpdr | string | yes | List your aircrafts transponder addresses, separated by comma. The program only take first six characters of each entry |
+| xpdr | string | yes | List your aircrafts transponder addresses, separated by comma. The program only take first six characters of each entry |
 
 ```ini
 [xpdr]
@@ -151,18 +191,27 @@ xpdr = 000000 FJ-XXX,123456 FJ-YYY
 ### Applications startup
 
 You can use app like **Dev Tools** (available in Play Store) to find PackageName and MainLauncherActivity.
-
+Use app like Dev Tools to find PackageName and MainLauncherActivity.
 
 | field | unit | mandatory ||
 |---|---|---|---|
-| app.app_activity_class | string ||
-| bridge_activity_class | string ||
+| app_navigation_activity_class | string ||
+| app_1_activity_class | string ||
+| app_2_activity_class | string ||
 
-Example for SDVFRNext and Communication bridge pro:
+Example for SDVFRNext, Communication bridge pro and Avare ADSB:
 ```ini
 [app]
-app_activity_class = fr.skydreamsoft.sdvfrnext/fr.skydreamsoft.sdvfrnext.activities.LoginActivity
-bridge_activity_class = masar.bluetoothbridge.pro/masar.bluetoothbridge.pro.main
+# Application activity class
+# app_activity_class = PackageName/MainLauncherActivity
+# Example for SDVFRNext, you can use app like Dev Tools to find PackageName and MainLauncherActivity
+# app_activity_class = fr.skydreamsoft.sdvfrnext/fr.skydreamsoft.sdvfrnext.activities.LoginActivity
+app_navigation_activity_class = fr.skydreamsoft.sdvfrnext/fr.skydreamsoft.sdvfrnext.activities.LoginActivity
+# Communication bridge pro
+app_1_activity_class = masar.bluetoothbridge.pro/masar.bluetoothbridge.pro.main
+# Avare ADSB receiver
+app_2_activity_class = bs.Avare.ADSB/bs.Avare.ADSB.MainActivity
+
 ```
 
 ## Run and fly
@@ -186,3 +235,5 @@ See [DEVELOP.md](DEVELOP.md)
 * OGN APRS format: http://wiki.glidernet.org/wiki:ogn-flavoured-aprs
 * sender format: https://github.com/svoop/ogn_client-ruby/wiki/SenderBeacon
 * GDL90 python library : https://github.com/NathanVaughn/gdl90py (modified version)
+* [SoftRF Bagde Edition](https://github.com/lyusupov/SoftRF/wiki/Badge-Edition).
+* [Avare ADSB](https://hiz.ch/index.php/adsb-receiver-avare-adsb)
