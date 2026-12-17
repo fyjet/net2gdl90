@@ -68,9 +68,15 @@ parser.add_argument(
 )
 
 parser.add_argument(
-    "--no-softrf",
+    "--no-gdl90in1",
     action="store_true",
-    help="""Deacivate SoftRF input flow""",
+    help="""Deacivate GDL90 input flow 1""",
+)
+
+parser.add_argument(
+    "--no-gdl90in2",
+    action="store_true",
+    help="""Deacivate GDL90 input flow 2""",
 )
 
 parser.add_argument(
@@ -197,9 +203,15 @@ def main() -> None: # pylint: disable=too-many-statements # type: ignore
 
     print("\rStop by pressing Ctrl+C            ")
     print()
-    print("GPS SoftRF OpGlN OpSky rem GDL90st rate")
+    print(
+        "GPS {:^6} {:^6} OpGlN OpSky rem GDL90out rate".format(
+            config["gdl90"]["in1_alias"].strip(),
+            config["gdl90"]["in2_alias"].strip()
+            )
+    )
 
     softrf_thread = None
+    adsb_thread = None
     opensky_thread = None
     ogn_thread = None
     ogn_client = None
@@ -216,19 +228,27 @@ def main() -> None: # pylint: disable=too-many-statements # type: ignore
 
     gdl90_keepalive_thread = threading.Thread(
         target=gdl90_keepalive,
-        kwargs={"interval": float(config["gdl90"]["keepalive_interval"])},
+        kwargs={"interval": float(config["gdl90"]["out_keepalive_interval"])},
         name="GDL90KeepaliveThread",
         daemon=True,
     )
     gdl90_keepalive_thread.start()  # Start heartbeat
 
-    if not args.no_softrf:
-        softrf_thread = threading.Thread(
-            target=process_softrf_flow,
-            name="softrfThread",
+    if not args.no_gdl90in1:
+        gdl90in1_thread = threading.Thread(
+            target=process_gdl90in1_flow,
+            name="gdl90in1Thread",
             daemon=True,
         )
-        softrf_thread.start()  # Start softrf collector
+        gdl90in1_thread.start()  # Start gdl90in1 collector
+
+    if not args.no_gdl90in2:
+        gdl90in2_thread = threading.Thread(
+            target=process_gdl90in2_flow,
+            name="gdl90in2Thread",
+            daemon=True,
+        )
+        gdl90in2_thread.start()  # Start ADS-B collector
 
     if not args.no_opensky:
         opensky_thread = threading.Thread(
@@ -311,6 +331,7 @@ def main() -> None: # pylint: disable=too-many-statements # type: ignore
             ogn_thread,
             opensky_thread,
             softrf_thread,
+            adsb_thread,
             statistics_thread,
             gdl90_keepalive_thread,
         ):
@@ -360,12 +381,19 @@ def statistics(interval: float = 1.0) -> None: # pylint: disable=too-many-branch
         else:
             ogn_state = f"{err}{snap.ogn_recieved:5}{normal}"
 
-        if args.no_softrf:
-            softrf_state = f"{inact}-OFF--{normal}"
-        elif snap.softrf_connected:
-            softrf_state = f"{ok}{snap.softrf_recieved:6}{normal}"
+        if args.no_gdl90in1:
+            gdl90in1_state = f"{inact}-OFF--{normal}"
+        elif snap.gdl90in1_connected:
+            gdl90in1_state = f"{ok}{snap.gdl90in1_recieved:6}{normal}"
         else:
-            softrf_state = f"{err}{snap.softrf_recieved:6}{normal}"
+            gdl90in1_state = f"{err}{snap.gdl90in1_recieved:6}{normal}"
+
+        if args.no_gdl90in2:
+            gdl90in2_state = f"{inact}-OFF--{normal}"
+        elif snap.gdl90in2_connected:
+            gdl90in2_state = f"{ok}{snap.gdl90in2_recieved:6}{normal}"
+        else:
+            gdl90in2_state = f"{err}{snap.gdl90in2_recieved:6}{normal}"
 
         if args.no_opensky:
             opensky_state = f"{inact}-------OFF{normal}"
@@ -391,12 +419,12 @@ def statistics(interval: float = 1.0) -> None: # pylint: disable=too-many-branch
         time_last = now_mono
         gdl90_last_sent = snap.gdl90_sent
         if snap.gdl90_connected:
-            gdl90_state = f"{ok}{snap.gdl90_sent:5} {rate:4}/s{normal}"
+            gdl90_state = f"{ok}{snap.gdl90_sent:5} {rate:5}/s{normal}"
         else:
-            gdl90_state = f"{err}{snap.gdl90_sent:5} {rate:4}/s{normal}"
+            gdl90_state = f"{err}{snap.gdl90_sent:5} {rate:5}/s{normal}"
 
         print(
-            f"\r{gps_state} {softrf_state} {ogn_state} {opensky_state} {gdl90_state} ",
+            f"\r{gps_state} {gdl90in1_state} {gdl90in2_state} {ogn_state} {opensky_state} {gdl90_state} ",
             end="",
             flush=True,
         )
@@ -463,7 +491,7 @@ def gdl90_keepalive(interval: float = 10.0) -> None:
         try:
             UDPSock.sendto(
                 binascii.unhexlify(get_heartbeat_message()),
-                (config["gdl90"]["host"], int(config["gdl90"]["port"])),
+                (config["gdl90"]["host"], int(config["gdl90"]["out_port"])),
             )
             monitor.inc_gdl90_sent()
             monitor.set_gdl90_connected(True)
@@ -666,8 +694,8 @@ def process_opensky_requests(interval: float = 10.0) -> None:
             break
 
 
-def process_softrf_flow() -> None:
-    """Get SoftRF flow
+def process_gdl90in1_flow() -> None:
+    """Get first flow over GDL90
 
     Parameters
     ----------
@@ -680,33 +708,34 @@ def process_softrf_flow() -> None:
     None
     """
     logger.info(
-        "Starting thread SoftRF, listen GDL90 on %s/%s",
+        "Starting thread GDL90 INPUT 1 (alias %s), listen on %s/%s",
+        config["gdl90"]["in1_alias"],
         config["gdl90"]["host"],
-        config["softrf"]["listen_port"],
+        config["gdl90"]["in1_port"],
     )
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as softrfsock:
-        softrfsock.settimeout(1.0)
-        softrfsock.bind((config["gdl90"]["host"], int(config["softrf"]["listen_port"])))
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gdl90in1sock:
+        gdl90in1sock.settimeout(1.0)
+        gdl90in1sock.bind((config["gdl90"]["host"], int(config["gdl90"]["in1_port"])))
         while not stop_event.is_set():
             try:
-                data, _source = softrfsock.recvfrom(65535)
+                data, _source = gdl90in1sock.recvfrom(65535)
             except TimeoutError:
-                monitor.set_softrf_connected(False)
+                monitor.set_gdl90in1_connected(False)
                 continue
             except OSError:
-                monitor.set_softrf_connected(False)
+                monitor.set_gdl90in1_connected(False)
                 if stop_event.is_set():
                     break
                 raise
 
-            logger.debug("SoftRF recieved %i", len(data))
-            monitor.inc_softrf_recieved()
-            monitor.set_softrf_connected(True)
+            logger.debug("%s recieved %i", config["gdl90"]["in1_alias"], len(data))
+            monitor.inc_gdl90in1_recieved()
+            monitor.set_gdl90in1_connected(True)
             if not stop_event.is_set():
                 try:
                     UDPSock.sendto(
                         data,
-                        (config["gdl90"]["host"], int(config["gdl90"]["port"])),
+                        (config["gdl90"]["host"], int(config["gdl90"]["out_port"])),
                     )
                     monitor.set_gdl90_connected(True)
                 except OSError:
@@ -715,6 +744,55 @@ def process_softrf_flow() -> None:
                         break
                     raise
 
+def process_gdl90in2_flow() -> None:
+    """Get second flow over GDL90
+
+    Parameters
+    ----------
+
+    None
+
+    Returns
+    -------
+
+    None
+    """
+    logger.info(
+        "Starting thread GDL90 INPUT 2 (alias %s), listen on %s/%s",
+        config["gdl90"]["in2_alias"],
+        config["gdl90"]["host"],
+        config["gdl90"]["in2_port"],
+    )
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gdl90in2sock:
+        gdl90in2sock.settimeout(1.0)
+        gdl90in2sock.bind((config["gdl90"]["host"], int(config["gdl90"]["in2_port"])))
+        while not stop_event.is_set():
+            try:
+                data, _source = gdl90in2sock.recvfrom(65535)
+            except TimeoutError:
+                monitor.set_gdl90in2_connected(False)
+                continue
+            except OSError:
+                monitor.set_gdl90in2_connected(False)
+                if stop_event.is_set():
+                    break
+                raise
+
+            logger.debug("%s recieved %i", config["gdl90"]["in2_alias"], len(data))
+            monitor.inc_gdl90in2_recieved()
+            monitor.set_gdl90in2_connected(True)
+            if not stop_event.is_set():
+                try:
+                    UDPSock.sendto(
+                        data,
+                        (config["gdl90"]["host"], int(config["gdl90"]["out_port"])),
+                    )
+                    monitor.set_gdl90_connected(True)
+                except OSError:
+                    monitor.set_gdl90_connected(False)
+                    if stop_event.is_set():
+                        break
+                    raise
 
 def get_now():
     """Format GDL90 now
@@ -842,7 +920,7 @@ def udp_send(position: Position):
     try:
         UDPSock.sendto(
             binascii.unhexlify(get_traffic_report_message(position)),
-            (config["gdl90"]["host"], int(config["gdl90"]["port"])),
+            (config["gdl90"]["host"], int(config["gdl90"]["out_port"])),
         )
         monitor.inc_gdl90_sent()
         monitor.set_gdl90_connected(True)
