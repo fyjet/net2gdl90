@@ -1,4 +1,4 @@
-<center><img src="img/logo.png" alt="net2gdl90 logo"></center>
+<img src="img/logo.png" alt="net2gdl90 logo">
 
 # ANDROID NET2GDL90
 
@@ -10,8 +10,7 @@
 Stream real-time air traffic from Open Glider Network (OGN) APRS, OpenSky API and other GDL90 sources as GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next). See how to bridge [ADSB](ADSBBRIDGE.md) or [BLE receiver](BLEBRIDGE.md) to GDL90 as net2gdl90 input.
 
 <img src="img/traffic.jpg" alt="Traffic example in SDVFRNext">
-
-
+<img src="img/termux.jpg" alt="Termux panel">
 **Features**
 
 * Free and open source, forever
@@ -31,20 +30,47 @@ Stream real-time air traffic from Open Glider Network (OGN) APRS, OpenSky API an
 * Exclude specific transponder address
 * Continue to work if one localization system is unavailable
 * One line control panel
+* Run on Android + termux and Curses
 * Tested with [SDVFRNext](https://skydreamsoft.fr/fr_FR/pages/sdvfr-project-mobile), but any navigation application supporting GDL90 can be used
 
-**Example of multi sources detection OGN/Opensky/ADSB/FLARM**
+## Use cases
+
+**Example of multi sources detection online OGN/Opensky and radio ADSB/FLARM**
 ```mermaid
 flowchart LR
   FLARM[Aircraft FLARM] -->|FLARM| SOFTRF
   SOFTRF[SoftRF] -->|BLE| COMBRIDGE[Communication Bridge Pro]
-  COMBRIDGE -->|GDL90| NET2GDL90[Net2GDL90]
+  COMBRIDGE -->|GDL90 udp4010| NET2GDL90[Net2GDL90]
   MODES[Aircraft XPDR mode S] --> |ADS-B| SDR
   SDR[Software Defined Radio device] --> |USB| AVAREADSB
-  AVAREADSB[Avare ADSB] -->|GDL90| NET2GDL90
+  AVAREADSB[Avare ADSB] -->|GDL90 udp4020| NET2GDL90
   OGN[Open Glider Network] -->|APRS| NET2GDL90
   K[OpenSky API] -->|HTTPS| NET2GDL90
-  NET2GDL90 --> |GDL90| SDVFE[SDVFRNext]
+  NET2GDL90 --> |GDL90 udp4000| SDVFR[SDVFRNext]
+```
+
+**Example of multi sources detection online OGN/Opensky/SafeSky and radio FANET**
+```mermaid
+flowchart LR
+  FANET[Aircraft FANET] -->|FANET| SOFTRF
+  SOFTRF[SoftRF] -->|BLE| COMBRIDGE[Communication Bridge Pro]
+  COMBRIDGE -->|GDL90 udp4010| NET2GDL90[Net2GDL90]
+  SAFESKY[Safesky App] -->|GDL90 udp4020| NET2GDL90
+  OGN[Open Glider Network] -->|APRS| NET2GDL90
+  K[OpenSky API] -->|HTTPS| NET2GDL90
+  NET2GDL90 --> |GDL90 udp4000| SDVFR[SDVFRNext]
+```
+
+**Example of multi sources detection radio OGN/ADSB**
+```mermaid
+flowchart LR
+  OGN[Aircraft OGN] -->|OGN| SOFTRF
+  SOFTRF[SoftRF] -->|BLE| COMBRIDGE[Communication Bridge Pro]
+  COMBRIDGE -->|GDL90 udp4010| NET2GDL90[Net2GDL90]
+  MODES[Aircraft XPDR mode S] --> |ADS-B| SDR
+  SDR[Software Defined Radio device] --> |USB| AVAREADSB
+  AVAREADSB[Avare ADSB] -->|GDL90 udp4020| NET2GDL90
+  NET2GDL90 --> |GDL90 udp4000| SDVFR[SDVFRNext]
 ```
 
 ## How it works?
