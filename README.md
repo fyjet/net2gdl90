@@ -31,18 +31,12 @@ Stream real-time air traffic from Open Glider Network (OGN) APRS, OpenSky API an
 * Exclude specific transponder address
 * Continue to work if one localization system is unavailable
 * One line control panel
-<<<<<<< HEAD
-* Tested with [SDVFRNext](https://skydreamsoft.fr/fr_FR/pages/sdvfr-project-mobile), but any navigation application supporting GDL90 can be used
-
-**Example of multi sources detection OGN/Opensky/ADSB/FLARM**
-=======
 * Run on Android + termux and Curses
 * Tested with [SDVFRNext](https://skydreamsoft.fr/fr_FR/pages/sdvfr-project-mobile), but any navigation application supporting GDL90 can be used
 
 ## Use cases
 
 **Example of multi sources detection online OGN/Opensky and radio ADSB/FLARM**
->>>>>>> release/v0.5.8
 ```mermaid
 flowchart LR
   FLARM[Aircraft FLARM] -->|FLARM| SOFTRF
