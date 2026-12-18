@@ -6,6 +6,7 @@ import sys
 import argparse
 import logging
 import logging.config
+from logging.handlers import MemoryHandler
 import datetime
 import time
 import signal
@@ -18,6 +19,7 @@ import inspect
 import os
 from dataclasses import dataclass
 import requests
+import curses
 
 from ogn.client import AprsClient  # pylint: disable=import-error # type: ignore
 from ogn.parser import (
@@ -45,18 +47,49 @@ from gdl90py.messages.traffic_report import TrafficReportMessage
 VERSION = "@@VERSION@@"
 SCRIPTNAME = sys.argv[0]
 
+
+class ListTargetHandler(logging.Handler):
+    """Register log line during flush()."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(self.format(record))
+
+
 logger = logging.getLogger(__name__)
-FORMAT = "[%(filename)s:%(lineno)s - %(funcName)20s() ] %(message)s"
-logging.basicConfig(format=FORMAT)
+
+formatter = logging.Formatter(
+    "%(asctime)s [%(levelname)s][%(filename)s:%(lineno)s-%(funcName)s()] %(message)s ",
+    datefmt="%H:%M:%S",
+)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s][%(filename)s:%(lineno)s-%(funcName)s()] %(message)s ",
+    datefmt="%H:%M:%S",
+)
+
+# Write logs to memoryhandler
+target = ListTargetHandler()
+target.setFormatter(formatter)
+memory_handler = MemoryHandler(capacity=100, target=target)
+logger.addHandler(memory_handler)
+
 logging.getLogger("ogn").setLevel(logging.CRITICAL)
 logging.getLogger("ogn.client").setLevel(logging.CRITICAL)
 logging.getLogger("urllib3").setLevel(logging.WARNING)
 
+logger.info(f"Starting {SCRIPTNAME} {VERSION}")
+
 # Manage command line
 parser = argparse.ArgumentParser(
-    description="Publish traffic from networks (OGN and Opensky) to UDP socket on lical device",
-    epilog="""Configuration is made in parameters.conf and logging is done in logging.conf.
-        Developped with python 3.14.10 and Termux. See envrionment installation instruction in README.md.
+    description="""Publish traffic from networks (OGN and Opensky) or GDL90 inputs to UDP socket 
+        on local device""",
+    epilog="""Configuration is made in $PREFIX/etc/net2gdl90.conf. Developped with python 3.14.10 
+        and Termux. See envrionment installation instruction in README.md.
     """,
 )
 
@@ -104,9 +137,8 @@ parser.add_argument(
     "-l",
     "--loglevel",
     choices=["DEBUG", "INFO", "WARN", "ERROR"],
-    help="""set logger level, default value is configured in parameters.conf.
-        DEBUG shows all incomming and outgoing messages, while INFO shows outgoing.
-        Upper levels does not display messages.
+    help="""set logger level, default value is INFO.
+        DEBUG shows all incomming and outgoing messages.
     """,
 )
 
@@ -122,8 +154,8 @@ if args.loglevel is not None:
 config = configparser.ConfigParser()
 prefix = "" if (os.getenv("PREFIX") is None) else os.getenv("PREFIX")
 if not os.path.exists(prefix + "/etc/net2gdl90.conf"):
-    print("Cannot find configuration file at ", prefix + "/etc/net2gdl90.conf")
-    print("Stop")
+    logger.critical("Cannot find configuration file at %s/etc/net2gdl90.conf", prefix)
+    logger.critical("Stop")
     sys.exit(1)
 config.read(prefix + "/etc/net2gdl90.conf")
 
@@ -140,7 +172,7 @@ UDPSock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
 
 @dataclass
-class Position: # pylint: disable=too-many-instance-attributes # type: ignore
+class Position:  # pylint: disable=too-many-instance-attributes # type: ignore
     """Aircraft posiiton"""
 
     callsign: str
@@ -176,39 +208,33 @@ EMITTER_CATEGORY = {
 }
 
 """ Global statistics """
-gdl90_last_sent = 0 # pylint: disable=invalid-name # type: ignore
+gdl90_last_sent = 0  # pylint: disable=invalid-name # type: ignore
 time_last = time.monotonic()
 
-_ogn_client_ref = None # pylint: disable=invalid-name # type: ignore
+_ogn_client_ref = None  # pylint: disable=invalid-name # type: ignore
 
 
 def handle_stop_signal(_signum, _frame) -> None:
     """Signal handler to trigger graceful shutdown."""
     stop_event.set()
     con_ogn.stop_ogn_client(_ogn_client_ref)
+    logger.info("Ctrl C stop")
 
 
-def main() -> None: # pylint: disable=too-many-statements # type: ignore
+def main(stdscr) -> None:  # pylint: disable=too-many-statements # type: ignore
     """Main function"""
     signal.signal(signal.SIGINT, handle_stop_signal)
     if hasattr(signal, "SIGTERM"):
         signal.signal(signal.SIGTERM, handle_stop_signal)
 
-    print(f"{SCRIPTNAME} v{VERSION}")
-    print("-----------------")
-    print(platform.system(), "running python", platform.python_version())
+    # stop logging to console
+    logger.propagate = False
+    curses.curs_set(0)
+    stdscr.nodelay(True)
+    stdscr.timeout(150)
 
-    if _exclude is not None:
-        print("Exclude address: ", _exclude)
-
-    print("\rStop by pressing Ctrl+C            ")
-    print()
-    print(
-        "GPS {:^6} {:^6} OpGlN OpSky rem GDL90out rate".format(
-            config["gdl90"]["in1_alias"].strip(),
-            config["gdl90"]["in2_alias"].strip()
-            )
-    )
+    logger.info("Platform: %s", platform.system())
+    logger.info("Python version: %s", platform.python_version())
 
     softrf_thread = None
     adsb_thread = None
@@ -218,7 +244,7 @@ def main() -> None: # pylint: disable=too-many-statements # type: ignore
 
     statistics_thread = threading.Thread(
         target=statistics,
-        kwargs={"interval": 1.0},
+        kwargs={"interval": 1.0, "stdscr": stdscr},
         name="statisticsThread",
         daemon=True,
     )
@@ -226,6 +252,7 @@ def main() -> None: # pylint: disable=too-many-statements # type: ignore
 
     update_position()  # Initialize current position at startup
 
+    logger.info("Startind GDL90 send to UDP/%s", config["gdl90"]["out_port"])
     gdl90_keepalive_thread = threading.Thread(
         target=gdl90_keepalive,
         kwargs={"interval": float(config["gdl90"]["out_keepalive_interval"])},
@@ -280,7 +307,7 @@ def main() -> None: # pylint: disable=too-many-statements # type: ignore
             return client
 
         def _run_ogn() -> None:
-            global _ogn_client_ref # pylint: disable=global-statement # type: ignore
+            global _ogn_client_ref  # pylint: disable=global-statement # type: ignore
             client = None
 
             while not stop_event.is_set():
@@ -307,7 +334,7 @@ def main() -> None: # pylint: disable=too-many-statements # type: ignore
                 if stop_event.is_set():
                     break
 
-                logger.info("OGN connection closed, reconnecting in 3s...")
+                logger.warning("OGN connection closed, reconnecting in 3s...")
                 stop_event.wait(timeout=3.0)
 
         logger.info("Starting thread Open Glider Network client")
@@ -321,6 +348,7 @@ def main() -> None: # pylint: disable=too-many-statements # type: ignore
     try:
         while not stop_event.is_set():
             stop_event.wait(timeout=0.5)
+
     except KeyboardInterrupt:
         stop_event.set()
     finally:
@@ -343,69 +371,94 @@ def main() -> None: # pylint: disable=too-many-statements # type: ignore
         except OSError:
             pass
 
-        print()
-        print("Stop by keyboard Ctrl+C")
 
-
-def statistics(interval: float = 1.0) -> None: # pylint: disable=too-many-branches # type: ignore
+def statistics(
+    interval: float = 1.0, stdscr: stdscr = None
+) -> None:  # pylint: disable=too-many-branches # type: ignore
     """Display statistics and control board on one line
 
     Parameters
     ----------
 
-    interval
-        Refresh intervan, in seconds
+    interval: float
+        Refresh interval, in seconds
+
+    stdsrc: stdsrc
+        CURSES screen
 
     Returns
     -------
 
     None
     """
-    global gdl90_last_sent # pylint: disable=global-statement # type: ignore
-    global time_last # pylint: disable=global-statement # type: ignore
-
-    # Colors codes
-    err = "\033[0;37;41m"
-    ok = "\033[0;37;42m"
-    inact = "\033[36m"
-    normal = "\033[0m"
+    global gdl90_last_sent  # pylint: disable=global-statement # type: ignore
+    global time_last  # pylint: disable=global-statement # type: ignore
 
     while not stop_event.is_set():
-        snap = monitor.snapshot()
-        gps_state = f"{ok} OK{normal}" if snap.gps else f"{err}ERR{normal}"
 
-        if args.no_ogn:
-            ogn_state = f"{inact}-OFF-{normal}"
-        elif snap.ogn_connected:
-            ogn_state = f"{ok}{snap.ogn_recieved:5}{normal}"
+        # Handle CURSES screen
+        h, w = stdscr.getmaxyx()
+        stdscr.erase()
+        curses.init_pair(1, curses.COLOR_WHITE, curses.COLOR_RED)
+        curses.init_pair(2, curses.COLOR_BLACK, curses.COLOR_GREEN)
+
+        stdscr.addstr(0, 0, f"{SCRIPTNAME} v{VERSION}")
+        stdscr.addstr(1, 31, "Stop with Ctrl+C")
+
+        if _exclude is not None:
+            stdscr.addstr(1, 0, f"Exclude XPDR address: {_exclude}")
+
+        stdscr.addstr(
+            3,
+            0,
+            "GPS {:^6} {:^6} OpGlN OpSky rem GDL90out rate".format(
+                config["gdl90"]["in1_alias"].strip(),
+                config["gdl90"]["in2_alias"].strip(),
+            ),
+        )
+
+        snap = monitor.snapshot()
+        if snap.gps:
+            stdscr.addstr(4, 0, " OK", curses.color_pair(2))
         else:
-            ogn_state = f"{err}{snap.ogn_recieved:5}{normal}"
+            stdscr.addstr(4, 0, "---", curses.color_pair(1))
 
         if args.no_gdl90in1:
-            gdl90in1_state = f"{inact}-OFF--{normal}"
+            stdscr.addstr(4, 4, "-OFF--")
         elif snap.gdl90in1_connected:
-            gdl90in1_state = f"{ok}{snap.gdl90in1_recieved:6}{normal}"
+            stdscr.addstr(4, 4, f"{snap.gdl90in1_recieved:6}", curses.color_pair(2))
         else:
-            gdl90in1_state = f"{err}{snap.gdl90in1_recieved:6}{normal}"
+            stdscr.addstr(4, 4, f"{snap.gdl90in1_recieved:6}", curses.color_pair(1))
 
         if args.no_gdl90in2:
-            gdl90in2_state = f"{inact}-OFF--{normal}"
+            stdscr.addstr(4, 11, "-OFF--")
         elif snap.gdl90in2_connected:
-            gdl90in2_state = f"{ok}{snap.gdl90in2_recieved:6}{normal}"
+            stdscr.addstr(4, 11, f"{snap.gdl90in2_recieved:6}", curses.color_pair(2))
         else:
-            gdl90in2_state = f"{err}{snap.gdl90in2_recieved:6}{normal}"
+            stdscr.addstr(4, 11, f"{snap.gdl90in2_recieved:6}", curses.color_pair(1))
+
+        if args.no_ogn:
+            stdscr.addstr(4, 18, "-OFF-")
+        elif snap.ogn_connected:
+            stdscr.addstr(4, 18, f"{snap.ogn_recieved:5}", curses.color_pair(2))
+        else:
+            stdscr.addstr(4, 18, f"{snap.ogn_recieved:5}", curses.color_pair(1))
 
         if args.no_opensky:
-            opensky_state = f"{inact}-----OFF-{normal}"
+            stdscr.addstr(4, 24, "-----OFF-")
         elif snap.opensky_connected:
-            opensky_state = (
-                f"{ok}{snap.opensky_recieved:4}"
-                f" {snap.opensky_api_credits_remaining:4}{normal}"
+            stdscr.addstr(
+                4,
+                24,
+                f"{snap.opensky_recieved:4}" f" {snap.opensky_api_credits_remaining:4}",
+                curses.color_pair(2),
             )
         else:
-            opensky_state = (
-                f"{err}{snap.opensky_recieved:4}"
-                f" {snap.opensky_api_credits_remaining:4}{normal}"
+            stdscr.addstr(
+                4,
+                24,
+                f"{snap.opensky_recieved:4}" f" {snap.opensky_api_credits_remaining:4}",
+                curses.color_pair(1),
             )
 
         # Compute GDL90 rate
@@ -419,15 +472,32 @@ def statistics(interval: float = 1.0) -> None: # pylint: disable=too-many-branch
         time_last = now_mono
         gdl90_last_sent = snap.gdl90_sent
         if snap.gdl90_connected:
-            gdl90_state = f"{ok}{snap.gdl90_sent:5} {rate:5}/s{normal}"
+            stdscr.addstr(
+                4, 34, f"{snap.gdl90_sent:5} {rate:5}/s", curses.color_pair(2)
+            )
         else:
-            gdl90_state = f"{err}{snap.gdl90_sent:5} {rate:5}/s{normal}"
+            stdscr.addstr(
+                4, 34, f"{snap.gdl90_sent:5} {rate:5}/s", curses.color_pair(1)
+            )
 
-        print(
-            f"\r{gps_state} {gdl90in1_state} {gdl90in2_state} {ogn_state} {opensky_state} {gdl90_state} ",
-            end="",
-            flush=True,
-        )
+        stdscr.hline(5, 0, curses.ACS_HLINE, w - 1)
+
+        # Handle logs lines at the bottom of the screen
+        memory_handler.flush()
+        logs_variable: list[str] = target.lines
+        top = 6
+        zone_h = h - top
+        visible = logs_variable[-zone_h:]
+        max_len = w - 1
+        for idx, line in enumerate(visible):
+            # Remplace les retours à la ligne / tabulations qui cassent l'alignement
+            clean = line.replace("\r", " ").replace("\n", " ")
+            try:
+                stdscr.addnstr(top + idx, 0, clean, max_len)
+            except curses.error:
+                pass
+
+        stdscr.refresh()
 
         if stop_event.wait(timeout=interval):
             break
@@ -463,11 +533,12 @@ def update_position() -> None:
         if position.get("API_ERROR") is not None:
             logger.error(position.get("API_ERROR"))
         if lat is not None and lon is not None:
+            logging.debug("Set GSP position %f %f", lat, lon)
             monitor.update_area(float(lat), float(lon))
             monitor.set_gps(True)
 
     except subprocess.CalledProcessError as e:
-        logger.error(
+        logger.warning(
             "Unable to get GPS position, check if TermuxAPI is installed %s",
             format(e.output),
         )
@@ -596,7 +667,7 @@ def process_ogn_beacon(raw_message):
                 )
 
     except AprsParseError as e:
-        logger.error("AprsParseError, %s", format(e.message))
+        logger.warning("AprsParseError, %s", format(e.message))
 
 
 def process_opensky_requests(interval: float = 10.0) -> None:
@@ -635,6 +706,7 @@ def process_opensky_requests(interval: float = 10.0) -> None:
             if config["opensky"]["client_id"] == "":  # Anonymous connection
                 response = requests.get(url, timeout=2)
                 monitor.update_opensky_credits_plan(400)
+                logger.debug("Using anonymous plan with 400 credits")
             else:  # Authentified user
                 tokens = con_opensky.TokenManager(
                     config["opensky"]["client_id"],
@@ -642,10 +714,15 @@ def process_opensky_requests(interval: float = 10.0) -> None:
                 )
                 response = requests.get(url, headers=tokens.headers(), timeout=2)
                 monitor.update_opensky_credits_plan(4000)
+                logger.debug("Using connected plan with 400 credits")
 
             if response.headers.get("X-Rate-Limit-Remaining") is not None:
                 monitor.update_opensky_credits_remaining(
                     response.headers["X-Rate-Limit-Remaining"]
+                )
+                logger.debug(
+                    "Opensky credits remaining: %s",
+                    response.headers["X-Rate-Limit-Remaining"],
                 )
 
             for state in response.json()["states"]:
@@ -744,6 +821,7 @@ def process_gdl90in1_flow() -> None:
                         break
                     raise
 
+
 def process_gdl90in2_flow() -> None:
     """Get second flow over GDL90
 
@@ -793,6 +871,7 @@ def process_gdl90in2_flow() -> None:
                     if stop_event.is_set():
                         break
                     raise
+
 
 def get_now():
     """Format GDL90 now
@@ -893,7 +972,7 @@ def get_traffic_report_message(position: Position):
     except ValueError:
         logger.error("Wrong value %s", tr)
     else:
-        logger.debug("GDL90 Convertion %s", tr)
+        logger.debug("GDL90 Convertionis OK %s", tr)
 
     return binascii.hexlify(tr.serialize(outgoing_lsb=False)).decode("utf-8")
 
@@ -925,7 +1004,7 @@ def udp_send(position: Position):
         monitor.inc_gdl90_sent()
         monitor.set_gdl90_connected(True)
 
-        logger.info(
+        logger.debug(
             "UDP packet sent from %s %s %i %s %f %f %f %f %f %f %i",
             inspect.stack()[1].function,
             position.callsign,
@@ -941,8 +1020,8 @@ def udp_send(position: Position):
         )
     except OSError as exc:
         monitor.set_gdl90_connected(False)
-        logger.error("Unable to send UDP message %s", exc)
+        logger.critical("Unable to send UDP message %s", exc)
 
 
 if __name__ == "__main__":
-    main()
+    curses.wrapper(main)
