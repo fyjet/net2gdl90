@@ -2,26 +2,26 @@
 
 # ANDROID NET2GDL90
 
-<center>
-
 ![GitHub Release](https://img.shields.io/github/v/release/fyjet/net2gdl90?color=green)
 ![GitHub License](https://img.shields.io/github/license/fyjet/net2gdl90?color=green)
-</center>
 
-[Installation](INSTALL.md) | [Development](DEVELOP.md)
+[Installation](INSTALL.md) | [Development](DEVELOP.md) | [ADSB to GDL90 bridge](ADSBBRIDGE.md) | [Bluetooth Low Energy(BLE) to GDL90 bridge](BLEBRIDGE.md)
 
-Stream real-time air traffic from Open Glider Network (OGN) APRS and OpenSky API and other GDL90 
-sources as GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next).
+Stream real-time air traffic from Open Glider Network (OGN) APRS, OpenSky API and other GDL90 sources as GDL90 over UDP on Android (compatible with navigation apps like SDVFR Next). See how to bridge [ADSB](ADSBBRIDGE.md) or [BLE receiver](BLEBRIDGE.md) to GDL90 as net2gdl90 input.
 
-<center><img src="img/traffic.jpg" alt="Traffic example in SDVFRNext"></center>
+<img src="img/traffic.jpg" alt="Traffic example in SDVFRNext">
+
 
 **Features**
 
 * Free and open source, forever
 * Get realtime aircrafts positions from various sources
-    * Open Glider Network APRS
-    * OpenSky API
-    * Two GDL90 input (SoftRF GDL90 BLE device (T-Echo) and Avare ADSB for example)
+    * [Open Glider Network](https://wiki.glidernet.org/) APRS
+    * [OpenSky](https://opensky-network.org/) API
+    * Two GDL90 inputs, usable with, for example:
+        * [SoftRF](https://github.com/lyusupov/SoftRF) GDL90 BLE device ([T-Echo](https://lilygo.cc/products/t-echo-lilygo) or SoftRF compatible), see [details](BLEBRIDGE.md)
+        * [Avare ADSB](https://hiz.ch/index.php/adsb-receiver-avare-adsb) bridge, see [details](ADSBBRIDGE.md)
+        * [Safesky](https://www.safesky.app/application) application
 * Publish aggregated realtime traffic in GDL90 format (UDP/4000, configurable) on android device
     * Position
     * Altitude
@@ -31,9 +31,9 @@ sources as GDL90 over UDP on Android (compatible with navigation apps like SDVFR
 * Exclude specific transponder address
 * Continue to work if one localization system is unavailable
 * One line control panel
-* Tested with SDVFRNext
+* Tested with [SDVFRNext](https://skydreamsoft.fr/fr_FR/pages/sdvfr-project-mobile), but any navigation application supporting GDL90 can be used
 
-Example of detection chain:
+**Example of multi sources detection OGN/Opensky/ADSB/FLARM**
 ```mermaid
 flowchart LR
   FLARM[Aircraft FLARM] -->|FLARM| SOFTRF
@@ -49,7 +49,9 @@ flowchart LR
 
 ## How it works?
 
-This Python script runs on an Android mobile device (phone or tablet) with internet access to connect to the Open Glider Network APRS server and the OpenSky API, and/or accepts up to two GDL90 sources (radio or other sources). It aggregates all traffic and publishes it in real time over a UDP socket in Garmin GDL90 format for navigation applications.
+This Python script runs on an Android mobile device (phone or tablet) with internet access to connect to the **Open Glider Network APRS** server and the **OpenSky API**, and/or up to **two GDL90 sources** (can be offline, like SDR for receiving ADSB or SoftRF for receiving FLARM/OGN, or other connected sources like SafeSky). It aggregates all traffic and publishes it in real time over a UDP socket in Garmin GDL90 format for navigation applications.
+
+This Python script runs on an Android mobile device (phone or tablet) with internet access to connect to the **Open Glider Network APRS** server and the **OpenSky API**, and/or up to **two GDL90 sources** (which can be offline, such as an SDR for receiving ADS-B or SoftRF for receiving FLARM/OGN, or other connected sources like SafeSky). It aggregates all traffic and publishes it in real time over a UDP socket in Garmin GDL90 format for navigation applications.
 
 It runs inside [Termux](https://termux.dev/en/) on your Android device.
 
@@ -229,7 +231,31 @@ After flying, stop your application, and press CTRL+C in termux to stop `net2gdl
 
 See [DEVELOP.md](DEVELOP.md)
 
-### Resources
+## Disclaimer
+
+Net2GDL90 is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. 
+
+This software is not certified for aviation use and is provided for informational and situational awareness purposes only. Do not rely on it as a primary means of navigation or collision avoidance. 
+
+**Always maintain a visual lookout (see and avoid) and rely on certified avionics.**
+
+## FAQ
+<details>
+<summary>Will net2gdl90 stay free?</summary>
+<p>Yes, net2gdl90 will always stay free and open source. You may need to purchase external software, such as SDVFR Next, SafeSky, Communication Bridge Pro, or Avare ADS-B.</p>
+</details>
+
+<details>
+<summary>Why not use a native Android application?</summary>
+<p>Net2gdl90 is developed in Bash and Python to enable rapid development. Installing Termux on Android for the first time can be a bit tedious, but deploying the application is faster afterward.</p>
+</details>
+
+<details>
+<summary>How can I edit configuration file in Termux?</summary>
+<p>You can use `nano` or `vi`. nano is easier to use: just type `nano $PREFIX/etc/net2gdl90.conf`, edit the file, and press CTRL+O to save it, then CTRL+X to exit.</p>
+</details>
+
+## Resources
 
 * OGN client: https://github.com/glidernet/python-ogn-client
 * OGN APRS format: http://wiki.glidernet.org/wiki:ogn-flavoured-aprs
