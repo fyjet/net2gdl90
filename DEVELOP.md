@@ -1,6 +1,23 @@
 # Net2GDL90 development
 
+[< Home](README.md)
+
 Development can be done on a PC (linux/windows) with a webbrowser to reach code-server running on android device, or a PC running Linux Debian with manual installation (execution will be limited).
+
+<!--TOC-->
+
+- [Develop on PC](#develop-on-pc)
+  - [Code-server running on Android device](#code-server-running-on-android-device)
+    - [Install](#install)
+  - [VSCode running on local development environment](#vscode-running-on-local-development-environment)
+    - [Install](#install-1)
+- [Run net2gdl90 program](#run-net2gdl90-program)
+- [Create package](#create-package)
+  - [Compile package](#compile-package)
+  - [Manually install](#manually-install)
+- [Resources](#resources)
+
+<!--TOC-->
 
 ## Develop on PC
 

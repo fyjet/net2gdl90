@@ -85,10 +85,12 @@ while true; do
     # Launch app 1
     if [ -v app_1_activity_class ]; then
       am start --user 0 -n $app_1_activity_class > /dev/null 2>&1
+      sleep 10
     fi
     # Launch app 2
     if [ -v app_2_activity_class ]; then
       am start --user 0 -n $app_2_activity_class > /dev/null 2>&1
+      sleep 10
     fi
     # Launch navigation application
     if [ -v app_navigation_activity_class ]; then

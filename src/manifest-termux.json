@@ -4,7 +4,7 @@
         "Version": "@@VERSION@@",
         "Architecture": "aarch64",
         "Maintainer": "Fyjet <Fyjet@free.fr>",
-        "Depends": "python (>= 3.10), termux-api, python3, rust, tudo",
+        "Depends": "python (>= 3.10), termux-api, python3, rust, tudo, openssl-tool",
         "Homepage": "https://github.com/fyjet/net2gdl90",
         "Description": [
             "OGN, Sofrt, OpenSky bridge to GDL90",
