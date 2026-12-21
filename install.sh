@@ -63,6 +63,11 @@ if [ "$ACTION" != "Upgrade" ]; then
 	echo "This is your first installation of $PACKAGE_NAME, please update configuration in \$PREFIX/etc/net2gdl90.conf"
 fi
 
-echo
-echo "Enjoy !"
-
+python $PREFIX/opt/net2gdl90.py --version
+if [ $? != 0 ]; then
+	echo "Error after installation"
+	exit 2
+else
+	echo
+	echo "Enjoy !"
+fi
