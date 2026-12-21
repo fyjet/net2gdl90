@@ -60,6 +60,8 @@ cd net2gdl90
 cd src
 mkdir -p $PREFIX/opt/net2gdl90/
 cp -r gdl90py $PREFIX/opt/net2gdl90/
+cp -r conman $PREFIX/opt/net2gdl90/
+cp -r monitor $PREFIX/opt/net2gdl90/
 cp net2gdl90.py $PREFIX/opt/net2gdl90/
 cp net2gdl90.shortcut $HOME/.shortcuts/net3gdl90 && chmod +x $HOME/.shortcuts/net3gdl90
 cp net2gdl90.sh $PREFIX/bin/net2gdl90 && chmod +x $PREFIX/bin/net2gdl90
