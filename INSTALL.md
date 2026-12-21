@@ -1,5 +1,14 @@
 # NET2GDL90 Installation on Android
 
+[< Home](README.md)
+
+<!--TOC-->
+
+- [Detailed package installation](#detailed-package-installation)
+- [Manual Installation](#manual-installation)
+
+<!--TOC-->
+
 ## Detailed package installation
 
 1. Install Termux on your Android device from F-Droid (the Play Store version is not maintained due to Google policy).
