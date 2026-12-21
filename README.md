@@ -57,7 +57,7 @@ flowchart LR
   SOURCE2[GDL90 source 2] -->|GDL90 localhost/UDP4010| NET2GDL90[Net2GDL90]
   OGN[Open Glider Network APRS servers] -->|APRS glidernet.org| NET2GDL90
   OPENSLY[OpenSky API server] -->|API https://opensky-network.org/api | NET2GDL90
-  NET2GDL90 --> |GDL90 localhost/UDP4000| Outpu[Out]
+  NET2GDL90 --> |GDL90 localhost/UDP4000| Output[Out]
 ```
 
 This Python script runs on an Android mobile device (phone or tablet) with internet access to connect to the **Open Glider Network APRS** server and the **OpenSky API**, and/or up to **two GDL90 sources** (which can be offline, such as an SDR for receiving ADS-B or SoftRF for receiving FLARM/OGN, or other connected sources like SafeSky). It aggregates all traffic and publishes it in real time over a UDP socket in Garmin GDL90 format for navigation applications.
@@ -74,7 +74,7 @@ See [use cases](USECASES.md)
 2. Run F-Droid app, and install these 3 applications: **Termux**, **Termux:API** and **Termux:Widget**
 3. Open Termux on your phone and type commands
 ```bash
-curl https://raw.githubusercontent.com/fyjet/net2gdl90/refs/heads/develop/install.sh | bash
+curl https://raw.githubusercontent.com/fyjet/net2gdl90/refs/heads/main/install.sh | bash
 ```
 4. Add widget **Termux:Widget** in your screen, and click refresh button
 5. Tap `net2gdl90` in widget
@@ -98,8 +98,10 @@ Default configuration will work by default, you must cistomize by selecting your
 2. Select your aircraft and tap **Run now**
 3. Your navigation app will be launched
 > [!Important]
-> You must enable incoming traffic: GDL90 protocol, usually on port 4000 and set horizontal and vertical limits
+> You must enable incoming traffic in your navigation application: GDL90 protocol, usually on port 4000 and set horizontal and vertical limits
 4. Take off!
+
+Press `CTRL + C` top stop net2gdl90 and stop each application manually.
 
 After flying, stop your application, and press CTRL+C in termux to stop `net2gdl90`.
 
@@ -137,5 +139,5 @@ This software is not certified for aviation use and is provided for informationa
 * OGN APRS format: http://wiki.glidernet.org/wiki:ogn-flavoured-aprs
 * sender format: https://github.com/svoop/ogn_client-ruby/wiki/SenderBeacon
 * GDL90 python library : https://github.com/NathanVaughn/gdl90py (modified version)
-* [SoftRF Bagde Edition](https://github.com/lyusupov/SoftRF/wiki/Badge-Edition).
+* [SoftRF Bagde Edition](https://github.com/lyusupov/SoftRF/wiki/Badge-Edition)
 * [Avare ADSB](https://hiz.ch/index.php/adsb-receiver-avare-adsb)
